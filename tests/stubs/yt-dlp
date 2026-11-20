@@ -24,7 +24,7 @@
 # --flat-playlist versus a full extraction, --print in the order given,
 # --download-archive matched against the URL slug *before* extraction and
 # against the id after it, --write-info-json, --write-thumbnail and
-# --exec after_move:.
+# --exec after_move: and before_dl:.
 #
 # What is not: --parse-metadata. Its four regexes are yt-dlp's own engine, not
 # drtv-dl's logic, so the stub applies their *effect* directly — strip a
@@ -53,6 +53,7 @@ skip_download=0
 write_info=0
 write_thumb=0
 exec_cmd=""
+before_dl_cmd=""
 urls=()
 
 while [[ $# -gt 0 ]]; do
@@ -75,7 +76,10 @@ while [[ $# -gt 0 ]]; do
     shift
     ;;
   --exec)
-    exec_cmd="$2"
+    case "$2" in
+    before_dl:*) before_dl_cmd="${2#before_dl:}" ;;
+    *) exec_cmd="$2" ;;
+    esac
     shift
     ;;
   --flat-playlist) flat=1 ;;
@@ -355,6 +359,15 @@ for v in ${LEAVES[@]+"${LEAVES[@]}"}; do
 
   [[ "$skip_download" == 1 ]] && continue
 
+  # before_dl runs after the info.json is written and before the download -
+  # including for a file that turns out to be there already, as in yt-dlp.
+  if [[ -n "$before_dl_cmd" ]]; then
+    infojson=""
+    [[ "$write_info" == 1 ]] && infojson="$base.info.json"
+    cmd="${before_dl_cmd//'%(__infojson_filename)q'/$(printf '%q' "$infojson")}"
+    sh -c "$cmd"
+  fi
+
   # Real yt-dlp takes any file already at the final name for "has already been
   # downloaded", whatever is (or is not) in it, and fetches nothing. A stub that
   # overwrote it would make an empty or broken file look repairable by simply
@@ -373,6 +386,9 @@ for v in ${LEAVES[@]+"${LEAVES[@]}"}; do
     '.videos[$u].payloads // empty | .[[$n, length - 1] | min]')"
   [[ -n "$listed" ]] && payload="$listed"
   printf '%s\n' "$payload" >"$media"
+  # what was beside the video the moment it appeared - Jellyfin's view of it
+  if [[ -s "$base.nfo" ]]; then landed=with-nfo; else landed=without-nfo; fi
+  printf '%s\t%s\n' "$media" "$landed" >>"$STUBLOG/ytdlp-landed.log"
   [[ -n "$archive" ]] && printf 'drtv %s\n' "$(field id)" >>"$archive"
   if [[ -n "$exec_cmd" ]]; then
     cmd="${exec_cmd#after_move:}"

@@ -10,6 +10,7 @@
   jq,
   coreutils,
   findutils,
+  gawk,
   gnused,
 }:
 let
@@ -44,6 +45,7 @@ writeShellApplication {
     coreutils # mktemp, tee, sort, wc, cp, ...
     findutils # the info.json sweeps
     gnused # summary indentation
+    gawk # reading the plots of the NFOs already beside a new episode
   ];
   text = builtins.readFile ./drtv-dl.sh;
 }

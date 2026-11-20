@@ -222,7 +222,10 @@ to judge. `payloads` (a list) gives one per download of that URL instead,
 consumed in order with the last one sticking (`["corrupt", "video bytes"]` is a
 video that arrives broken once and whole after that); every download is logged
 by URL to `$STUBLOG/ytdlp-downloads.log`. `--exec` substitutes `%(filepath)q`
-and `%(webpage_url)q`. A flat scan of a URL the scenario does not know prints an `ERROR:` and
+and `%(webpage_url)q`; `before_dl:` runs after the info.json is written and
+before the download (also for a file already there), with
+`%(__infojson_filename)q`, and `$STUBLOG/ytdlp-landed.log` records whether each
+video's `.nfo` was beside it the moment it was written (`with-nfo`/`without-nfo`). A flat scan of a URL the scenario does not know prints an `ERROR:` and
 exits 1 at the end, as `--ignore-errors` yt-dlp does. A final file already at
 the output name is "already downloaded" (event `already-downloaded`) and is not
 overwritten: a stub that rewrote it made an empty or broken file look repairable

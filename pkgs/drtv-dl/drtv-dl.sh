@@ -21,7 +21,9 @@ Jellyfin NFO files and artwork are generated alongside the downloads:
 tvshow.nfo, poster and season posters per series, an .nfo and thumb image
 per episode, and an .nfo plus poster per film. The NFOs carry
 <lockdata>true</lockdata>, so Jellyfin keeps DR's metadata instead of
-guessing (often wrongly) via TVDB/TMDB. Only DR's own .info.json files are
+guessing (often wrongly) via TVDB/TMDB. Each video's NFO is written before
+the video itself arrives, since Jellyfin reads it only when it first adds
+the video. Only DR's own .info.json files are
 turned into NFOs and removed; ones other tools left in the library are not
 touched.
 
@@ -680,6 +682,66 @@ if [[ "$probe_has_url" == 1 ]]; then
   fi
 fi
 
+# The NFO templates. They are defined ahead of the download because the
+# before_dl hook below writes each video's NFO from them before the video
+# itself arrives; the NFO pass after the download uses them again.
+# DR ends nearly every description with when the video leaves DRTV
+# ("... Udløber: 31. mar 2028", cut short as "Udløber: 3. jan 20" or just
+# "Udløber" when DR truncates the text), and for many it is the whole description. In a
+# library that keeps the video for good it is noise, so the plot drops it, and
+# a description that was nothing else becomes no <plot> at all.
+#
+# For many series DR gives every episode the same text instead of a description
+# of its own: the series description (sometimes behind the episode's title, or
+# after a stock phrase), a stock phrase alone ("Tegnefilm med dansk tale"), or
+# one blurb repeated through the series. On an episode that says nothing the
+# series page does not, so episode_plot drops the stock phrase, cuts out the
+# series description ($series_plot, read from tvshow.nfo - long enough to be
+# a blurb, not a word that could sit inside a real description), and gives
+# no plot at all for what is left if another episode of the series already
+# carries that exact text ($siblings, read from their NFOs). The texts are
+# compared escaped, the form they have in the NFOs.
+# shellcheck disable=SC2016 # $series_plot and $siblings are jq variables
+xml_esc='def esc: tostring | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;");
+  def plot: (.description // "") | sub("\\s*Udløber(:[ 0-9.[:alpha:]]*)?$"; "")
+    | sub("^\\s*Tegnefilm(serie)? med dansk tale\\.?\\s*"; "");
+  def trim: sub("^\\s+"; "") | sub("\\s+$"; "");
+  def episode_plot: plot | esc
+    | (if ($series_plot | length) >= 30 then split($series_plot) | join("") else . end)
+    | trim | . as $e
+    | if $e != "" and (any($siblings[]; . == $e) | not) then $e else "" end;'
+xml_decl='"<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>",'
+
+# The library's rating (see the subscription file) goes in as <customrating>,
+# not <mpaa>: it is the field Jellyfin's parental controls compare first, and
+# it claims nothing about an official certificate DR never gave. Every NFO
+# carries it, episodes included, rather than leaving episodes to inherit it
+# from tvshow.nfo: Jellyfin stores an episode's effective rating when it saves
+# the episode, so one scanned before its series had a rating stays unrated.
+# shellcheck disable=SC2016 # $rating is a jq variable, not a shell one
+tvshow_nfo="$xml_esc $xml_decl"'
+  "<tvshow>",
+  "  <title>\(.series // .title | esc)</title>",
+  (plot as $p | if $p != "" then "  <plot>\($p | esc)</plot>" else empty end),
+  (if $rating != "" then "  <customrating>\($rating | esc)</customrating>" else empty end),
+  "  <lockdata>true</lockdata>",
+  "</tvshow>"'
+
+# shellcheck disable=SC2016 # $root is a jq variable, not a shell one
+media_nfo="$xml_esc"'
+  (if .series then "episodedetails" else "movie" end) as $root | '"$xml_decl"'
+  "<\($root)>",
+  "  <title>\((if .series then .episode else null end) // .title | esc)</title>",
+  (if .series == null and .release_year then "  <year>\(.release_year)</year>" else empty end),
+  (if .season_number != null then "  <season>\(.season_number)</season>" else empty end),
+  (if .episode_number != null then "  <episode>\(.episode_number)</episode>" else empty end),
+  (episode_plot as $p | if $p != "" then "  <plot>\($p)</plot>" else empty end),
+  (if .release_timestamp then "  <\(if .series then "aired" else "premiered" end)>\((.release_timestamp | todate)[:10])</\(if .series then "aired" else "premiered" end)>" else empty end),
+  (if .duration then "  <runtime>\(.duration / 60 | floor)</runtime>" else empty end),
+  (if $rating != "" then "  <customrating>\($rating | esc)</customrating>" else empty end),
+  "  <lockdata>true</lockdata>",
+  "</\($root)>"'
+
 # Besides the media file, have yt-dlp write the raw material for Jellyfin
 # sidecars: an info.json per video (turned into an .nfo below and deleted),
 # a landscape thumb next to each episode/film, and - via the playlist
@@ -819,6 +881,94 @@ fi
 EOF
 chmod +x "$announce"
 
+# Jellyfin adds a video as soon as its file appears and reads the NFO beside
+# it only then: an NFO that turns up later, from the pass after the download,
+# is never read, so the episode keeps its file name for a title and has no
+# description - for good, since <lockdata> then stops any refresh. So the NFO
+# is written before the download starts, from the info.json yt-dlp has just
+# written (before_dl runs after it), and the video lands next to it. The pass
+# after the download still rewrites it, and removes it again for a video that
+# never arrived. Only DR's own jsons are converted, as in that pass; the hook
+# always exits 0, because a failing --exec fails the video it belongs to.
+media_filter="$tmpdir/media-nfo.jq"
+printf '%s\n' "$media_nfo" >"$media_filter"
+series_filter="$tmpdir/series-plot.jq"
+printf '%s\n' "$xml_esc plot | esc" >"$series_filter"
+# Prints the plot of each NFO it is given, as it stands in the file (escaped),
+# each followed by a NUL - except the one named by skip, the NFO being written.
+plot_awk="$tmpdir/plot.awk"
+cat >"$plot_awk" <<'EOF'
+function emit(   i, s, j) {
+  if (name != "" && name != skip) {
+    i = index(buf, "<plot>")
+    if (i) {
+      s = substr(buf, i + 6)
+      j = index(s, "</plot>")
+      if (j) printf "%s%c", substr(s, 1, j - 1), 0
+    }
+  }
+  buf = ""
+}
+FNR == 1 { emit(); name = FILENAME }
+{ buf = buf $0 "\n" }
+END { emit() }
+EOF
+export DRTV_RATING="$rating" DRTV_MEDIA_FILTER="$media_filter"
+export DRTV_SERIES_FILTER="$series_filter" DRTV_PLOT_AWK="$plot_awk"
+
+# Writes a video's NFO from its info.json, next to TARGET and renamed into place;
+# exits 1 when it could not. Shared by the before_dl hook and the pass after the
+# download, so both judge a plot against the same series description and the
+# same sibling episodes. An episode's series directory is the parent of its
+# "Season NN" directory; its description comes from tvshow.nfo, or - for a
+# series new in this run, whose tvshow.nfo the pass after the download has not
+# written yet - from the playlist metafile yt-dlp writes before the episodes.
+nfo_writer="$tmpdir/write-nfo"
+cat >"$nfo_writer" <<'EOF'
+#!/bin/sh
+json="$1"
+target="$2"
+dir="${target%/*}"
+sdir=""
+case "${dir##*/}" in "Season "[0-9]*) sdir="${dir%/*}" ;; esac
+series_plot=""
+siblings="[]"
+if [ -n "$sdir" ] && jq -e '.series' "$json" >/dev/null 2>&1; then
+  if [ -s "$sdir/tvshow.nfo" ]; then
+    series_plot="$(awk -v skip= -f "$DRTV_PLOT_AWK" "$sdir/tvshow.nfo" | tr -d '\000')"
+  else
+    for m in "$sdir/tvshow.info.json" "$sdir"/season[0-9]*.info.json; do
+      [ -s "$m" ] || continue
+      series_plot="$(jq -r --arg series_plot "" --argjson siblings '[]' -f "$DRTV_SERIES_FILTER" "$m" 2>/dev/null)" || series_plot=""
+      [ -n "$series_plot" ] && break
+    done
+  fi
+  siblings="$(find "$sdir" -mindepth 2 -maxdepth 2 -name '*.nfo' -exec awk -v skip="$target" -f "$DRTV_PLOT_AWK" {} + |
+    jq -Rs 'split("\u0000") | map(select(. != ""))')" || siblings="[]"
+fi
+if jq -r --arg rating "$DRTV_RATING" --arg series_plot "$series_plot" --argjson siblings "$siblings" \
+  -f "$DRTV_MEDIA_FILTER" "$json" >"$target.tmp" 2>/dev/null && [ -s "$target.tmp" ]; then
+  mv -f -- "$target.tmp" "$target"
+else
+  rm -f -- "$target.tmp"
+  exit 1
+fi
+EOF
+chmod +x "$nfo_writer"
+
+early_nfo="$tmpdir/early-nfo"
+cat >"$early_nfo" <<'EOF'
+#!/bin/sh
+json="$1"
+case "$json" in *.info.json) ;; *) exit 0 ;; esac
+[ -s "$json" ] || exit 0
+jq -e '(.extractor_key // "") | startswith("DRTV")' "$json" >/dev/null 2>&1 || exit 0
+"$DRTV_NFO_WRITER" "$json" "${json%.info.json}.nfo" || true
+exit 0
+EOF
+chmod +x "$early_nfo"
+export DRTV_NFO_WRITER="$nfo_writer"
+
 # A machine that suspends mid-download can lose what it had not yet written
 # out: on a network share the client gives up on the stalled writes, and the
 # file is left with holes of zero bytes (the check above catches those after
@@ -858,6 +1008,7 @@ dl_opts=(
   --output "thumbnail:$outbase-thumb.%(ext)s"
   --output "pl_thumbnail:$dest_tmpl/%(series)s/%(season_number&season{:02d}-poster|poster)s.%(ext)s"
   --output "pl_infojson:$dest_tmpl/%(series)s/%(season_number&season{:02d}|tvshow)s"
+  --exec "before_dl:$early_nfo %(__infojson_filename)q"
   --exec "after_move:$announce %(filepath)q %(webpage_url)q"
 )
 download() {
@@ -935,46 +1086,14 @@ done <"$broken"
 # <lockdata>true</lockdata> stops Jellyfin's online scrapers from
 # overwriting DR's metadata; the mismatched TVDB/TMDB guesses are exactly
 # what these files exist to prevent.
-xml_esc='def esc: tostring | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;");'
-xml_decl='"<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>",'
-
-# The library's rating (see the subscription file) goes in as <customrating>,
-# not <mpaa>: it is the field Jellyfin's parental controls compare first, and
-# it claims nothing about an official certificate DR never gave. Every NFO
-# carries it, episodes included, rather than leaving episodes to inherit it
-# from tvshow.nfo: Jellyfin stores an episode's effective rating when it saves
-# the episode, so one scanned before its series had a rating stays unrated.
-# shellcheck disable=SC2016 # $rating is a jq variable, not a shell one
-tvshow_nfo="$xml_esc $xml_decl"'
-  "<tvshow>",
-  "  <title>\(.series // .title | esc)</title>",
-  (if .description then "  <plot>\(.description | esc)</plot>" else empty end),
-  (if $rating != "" then "  <customrating>\($rating | esc)</customrating>" else empty end),
-  "  <lockdata>true</lockdata>",
-  "</tvshow>"'
-
-# shellcheck disable=SC2016 # $root is a jq variable, not a shell one
-media_nfo="$xml_esc"'
-  (if .series then "episodedetails" else "movie" end) as $root | '"$xml_decl"'
-  "<\($root)>",
-  "  <title>\((if .series then .episode else null end) // .title | esc)</title>",
-  (if .series == null and .release_year then "  <year>\(.release_year)</year>" else empty end),
-  (if .season_number != null then "  <season>\(.season_number)</season>" else empty end),
-  (if .episode_number != null then "  <episode>\(.episode_number)</episode>" else empty end),
-  (if .description then "  <plot>\(.description | esc)</plot>" else empty end),
-  (if .release_timestamp then "  <\(if .series then "aired" else "premiered" end)>\((.release_timestamp | todate)[:10])</\(if .series then "aired" else "premiered" end)>" else empty end),
-  (if .duration then "  <runtime>\(.duration / 60 | floor)</runtime>" else empty end),
-  (if $rating != "" then "  <customrating>\($rating | esc)</customrating>" else empty end),
-  "  <lockdata>true</lockdata>",
-  "</\($root)>"'
-
 # Writes an NFO beside its final name and renames it into place. A redirect
 # straight onto the NFO truncates it before jq has produced a byte, so a run
 # cut off in between, or a jq that fails, left an empty NFO - which then passed
 # for a sidecar and was never repaired - or emptied a good one.
 write_nfo() {
   local filter="$1" json="$2" target="$3"
-  if jq -r --arg rating "$rating" "$filter" "$json" >"$target.tmp" && [[ -s "$target.tmp" ]] &&
+  if jq -r --arg rating "$rating" --arg series_plot "" --argjson siblings '[]' \
+    "$filter" "$json" >"$target.tmp" && [[ -s "$target.tmp" ]] &&
     mv -- "$target.tmp" "$target"; then
     echo "drtv-dl: wrote $target"
     return 0
@@ -1063,13 +1182,19 @@ while IFS= read -r -d '' f; do
       ;;
     *)
       # extraction ran (a probe, or a failed download) but there is no
-      # video to pair sidecars with - drop them instead of littering
+      # video to pair sidecars with - drop them instead of littering,
+      # the NFO the before_dl hook wrote for it included
       if ! media_exists "$base"; then
-        rm -f -- "$base"-thumb.*
+        rm -f -- "$base"-thumb.* "$base.nfo"
         rm -f -- "$f"
         continue
       fi
-      write_nfo "$media_nfo" "$f" "$base.nfo" || continue
+      if "$nfo_writer" "$f" "$base.nfo"; then
+        echo "drtv-dl: wrote $base.nfo"
+      else
+        warn "could not turn ${f#"$dest"/} into ${base##*/}.nfo; left as it was"
+        continue
+      fi
       # films get DR's portrait poster too; episodes carry no poster id
       # and film folders inherit nothing from a series playlist
       poster_url="$(jq -r --arg ph "$placeholder_image" 'if .series then empty

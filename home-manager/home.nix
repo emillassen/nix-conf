@@ -74,6 +74,7 @@
       filebot # TV show and movie file renaming tool
       firefox # Web browser
       #gimp # Image editing software (disabled)
+      internetarchive # Python and Command-Line Interface to Archive.org
       inkscape # Vector graphics editor
       iperf # Network performance testing tool
       iw # Wireless configuration utility

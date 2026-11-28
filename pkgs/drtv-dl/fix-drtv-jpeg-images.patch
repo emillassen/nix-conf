@@ -13,14 +13,11 @@ The service transcodes on request (Format='jpg' gives image/jpeg on both
 hosts), so _drtv_thumbnails, which every DR image passes through, now asks
 for it: an existing Format parameter is set to 'jpg', and a URL without one
 gets it appended. Only ResizeImage URLs are touched. Applies on top of
-fix-drtv-season-metadata.patch and fix-drtv-item-id.patch.
+fix-drtv-season-metadata.patch.
 --- a/yt_dlp/extractor/drtv.py
 +++ b/yt_dlp/extractor/drtv.py
-@@ -1,2 +1,3 @@
- import json
-+import re
- import uuid
-@@ -18,2 +19,13 @@
+@@ -18,8 +18,19 @@
+
 
 +def _drtv_jpeg(url):
 +    # DR's image service answers in the source image's own format unless told
@@ -34,7 +31,7 @@ fix-drtv-season-metadata.patch and fix-drtv-item-id.patch.
 +
 +
  def _drtv_thumbnails(images, preferred='poster'):
-@@ -21,3 +33,3 @@
+     if not isinstance(images, dict):
          return None
 -    return [{'id': k, 'url': v, 'preference': 1 if k == preferred else -1}
 +    return [{'id': k, 'url': _drtv_jpeg(v), 'preference': 1 if k == preferred else -1}

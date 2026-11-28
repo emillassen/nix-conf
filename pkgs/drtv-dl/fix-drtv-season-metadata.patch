@@ -25,7 +25,7 @@ responses already carry but the extractor drops:
 
 --- a/yt_dlp/extractor/drtv.py
 +++ b/yt_dlp/extractor/drtv.py
-@@ -16,6 +16,31 @@
+@@ -17,6 +17,31 @@
  SERIES_API = 'https://production-cdn.dr-massive.com/api/page?device=web_browser&item_detail_expand=all&lang=da&max_list_prefetch=3&path=%s'
 
 
@@ -57,7 +57,7 @@ responses already carry but the extractor drops:
  class DRTVIE(InfoExtractor):
      _VALID_URL = r'''(?x)
                      https?://
-@@ -165,22 +190,33 @@
+@@ -169,22 +194,33 @@
              r'window\.__data\s*=', webpage, 'data', url_slug, fatal=False) or {}
          item = traverse_obj(
              json_data, ('cache', 'page', ..., (None, ('entries', 0)), 'item', {dict}), get_all=False)
@@ -72,7 +72,7 @@ responses already carry but the extractor drops:
 +            'sub': 'Anonymous',
 +        }
          if item:
-             item_id = item.get('id')
+             item_id = traverse_obj(item, ('path', {self._ID_RE.search}, 1, {require('item ID')}))
          else:
              item_id = url_slug.rsplit('_', 1)[-1]
              item = self._download_json(
@@ -101,7 +101,7 @@ responses already carry but the extractor drops:
 
          video_id = try_call(lambda: item['customId'].rsplit(':', 1)[-1]) or item_id
          stream_data = self._download_json(
-@@ -229,11 +265,11 @@
+@@ -233,11 +269,11 @@
              'id': video_id,
              'formats': formats,
              'subtitles': subtitles,
@@ -111,10 +111,10 @@ responses already carry but the extractor drops:
                  'alt_title': 'contextualTitle',
                  'description': 'description',
 -                'thumbnail': ('images', 'wallpaper'),
-                 'release_timestamp': ('customFields', 'BroadcastTimeDK', {parse_iso8601}),
+                 'timestamp': ('customFields', 'AvailableFrom', {parse_iso8601}),
                  'duration': ('duration', {int_or_none}),
                  'series': ('season', 'show', 'title'),
-@@ -335,7 +371,7 @@
+@@ -339,7 +375,7 @@
          data = self._download_json(SERIES_API % f'/saeson/{display_id}_{season_id}', display_id)
 
          entries = [{
@@ -123,7 +123,7 @@ responses already carry but the extractor drops:
              'url': f'https://www.dr.dk/drtv{episode["path"]}',
              'ie_key': DRTVIE.ie_key(),
              'title': episode.get('title'),
-@@ -356,6 +392,8 @@
+@@ -360,6 +396,8 @@
              'series': traverse_obj(data, ('entries', 0, 'item', 'title')),
              'entries': entries,
              'season_number': traverse_obj(data, ('entries', 0, 'item', 'seasonNumber')),
@@ -132,7 +132,7 @@ responses already carry but the extractor drops:
          }
 
 
-@@ -397,4 +435,6 @@
+@@ -401,4 +439,6 @@
              'alt_title': traverse_obj(data, ('entries', 0, 'item', 'contextualTitle')),
              'series': traverse_obj(data, ('entries', 0, 'item', 'title')),
              'entries': entries,

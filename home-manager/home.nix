@@ -87,6 +87,7 @@
       meshcore-cli # CLI companion for MeshCore mesh radio devices
       mkvtoolnix # Matroska video tools
       mpv # Media player
+      proton-vpn # Official Proton VPN client
       ncdu # Disk usage analyzer with ncurses interface
       nerd-fonts.hack # Hack font with programming symbols
       nextcloud-client # Nextcloud desktop sync client

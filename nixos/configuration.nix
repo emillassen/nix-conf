@@ -200,8 +200,6 @@
     };
     # Enable fingerprint sensor
     fprintd.enable = true;
-    # Enables Mullvad
-    mullvad-vpn.enable = true;
     # Keyboard layout. Plasma runs on Wayland (SDDM Wayland), so the full X
     # server isn't enabled; xkb here still feeds SDDM and the Plasma default.
     xserver.xkb = {

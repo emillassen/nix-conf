@@ -24,7 +24,10 @@
 # --flat-playlist versus a full extraction, --print in the order given,
 # --download-archive matched against the URL slug *before* extraction and
 # against the id after it, --write-info-json, --write-thumbnail and
-# --exec after_move: and before_dl:.
+# --exec after_move: and before_dl:, and --paths home:/temp: (relative templates
+# resolve under home; the video is written under temp, then moved to home, and
+# each temp path is logged to $STUBLOG/ytdlp-temp.log; an absolute template
+# ignores --paths, as in yt-dlp).
 #
 # What is not: --parse-metadata. Its four regexes are yt-dlp's own engine, not
 # drtv-dl's logic, so the stub applies their *effect* directly — strip a
@@ -48,6 +51,8 @@ out_thumbnail=""
 out_pl_thumbnail=""
 out_pl_infojson=""
 archive=""
+path_home=""
+path_temp=""
 flat=0
 skip_download=0
 write_info=0
@@ -68,6 +73,13 @@ while [[ $# -gt 0 ]]; do
     pl_thumbnail:*) out_pl_thumbnail="${2#pl_thumbnail:}" ;;
     pl_infojson:*) out_pl_infojson="${2#pl_infojson:}" ;;
     *) out_default="$2" ;;
+    esac
+    shift
+    ;;
+  --paths | -P)
+    case "$2" in
+    home:*) path_home="${2#home:}" ;;
+    temp:*) path_temp="${2#temp:}" ;;
     esac
     shift
     ;;
@@ -203,6 +215,20 @@ expand_tmpl() {
   printf '%s%s' "$out" "$rest"
 }
 
+# yt-dlp's get_output_path: os.path.join(home, paths[dir_type], filename), where
+# an absolute part throws away everything before it.
+place() {
+  local type="$1" p="$2" base="$path_home"
+  [[ "$p" == /* ]] && {
+    printf '%s' "$p"
+    return
+  }
+  if [[ "$type" == temp && -n "$path_temp" ]]; then
+    if [[ "$path_temp" == /* ]]; then base="$path_temp"; else base="${base:+$base/}$path_temp"; fi
+  fi
+  printf '%s' "${base:+$base/}$p"
+}
+
 url_slug() {
   local u="${1%/}"
   printf '%s' "${u##*/}"
@@ -275,7 +301,7 @@ if [[ "$flat" == 1 ]]; then
         case "$p" in
         url | webpage_url) printf '%s\n' "$c" ;;
         id) printf '%s\n' "${F[flat_id]:-$(field id)}" ;;
-        filename) printf '%s\n' "$(expand_tmpl "$out_default")" ;;
+        filename) printf '%s\n' "$(place "" "$(expand_tmpl "$out_default")")" ;;
         *) printf '%s\n' "$(field "$p")" ;;
         esac
       done
@@ -290,12 +316,12 @@ for u in ${urls[@]+"${urls[@]}"}; do collect "$u"; done
 for pl in ${WALKED[@]+"${WALKED[@]}"}; do
   load_entry "$pl" playlist
   if [[ -n "$out_pl_infojson" && "$write_info" == 1 ]]; then
-    write_json "$pl" playlist "$(expand_tmpl "$out_pl_infojson").info.json"
+    write_json "$pl" playlist "$(place pl_infojson "$(expand_tmpl "$out_pl_infojson")").info.json"
   fi
   if [[ -n "$out_pl_thumbnail" && "$write_thumb" == 1 ]] &&
     [[ "$(jqs --arg u "$pl" '[.playlist_meta[$u].thumbnails[]?] | length')" != 0 ]]; then
     F["ext"]="jpg"
-    t="$(expand_tmpl "$out_pl_thumbnail")"
+    t="$(place pl_thumbnail "$(expand_tmpl "$out_pl_thumbnail")")"
     mkdir -p "${t%/*}"
     printf 'playlist thumbnail\n' >"$t"
   fi
@@ -329,7 +355,9 @@ for v in ${LEAVES[@]+"${LEAVES[@]}"}; do
   fi
   printf 'extract %s\n' "$v" >>"$EVENTS"
 
-  media="$(expand_tmpl "$out_default")"
+  rendered="$(expand_tmpl "$out_default")"
+  media="$(place "" "$rendered")"
+  temp_media="$(place temp "$rendered")"
   # The sidecars share the media file's base name, extension stripped — the
   # same thing drtv-dl reconstructs from the info.json path it finds.
   base="${media%.*}"
@@ -341,7 +369,7 @@ for v in ${LEAVES[@]+"${LEAVES[@]}"}; do
     if [[ "$(jqs --arg u "$v" '[.videos[$u].thumbnails[]?] | length')" != 0 ]]; then
       saved_ext="${F[ext]:-}"
       F["ext"]="jpg"
-      t="$(expand_tmpl "$out_thumbnail")"
+      t="$(place thumbnail "$(expand_tmpl "$out_thumbnail")")"
       F["ext"]="$saved_ext"
       mkdir -p "${t%/*}"
       printf 'thumbnail\n' >"$t"
@@ -378,14 +406,18 @@ for v in ${LEAVES[@]+"${LEAVES[@]}"}; do
     continue
   fi
 
-  mkdir -p "${media%/*}"
+  mkdir -p "${media%/*}" "${temp_media%/*}"
   payload="${F[payload]:-video bytes for $(field id)}"
   nth="$(grep -cFx -- "$v" "$STUBLOG/ytdlp-downloads.log" 2>/dev/null || true)"
   printf '%s\n' "$v" >>"$STUBLOG/ytdlp-downloads.log"
   listed="$(jqs --arg u "$v" --argjson n "${nth:-0}" \
     '.videos[$u].payloads // empty | .[[$n, length - 1] | min]')"
   [[ -n "$listed" ]] && payload="$listed"
-  printf '%s\n' "$payload" >"$media"
+  printf '%s\n' "$payload" >"$temp_media"
+  if [[ "$temp_media" != "$media" ]]; then
+    printf '%s\n' "$temp_media" >>"$STUBLOG/ytdlp-temp.log"
+    mv -- "$temp_media" "$media"
+  fi
   # what was beside the video the moment it appeared - Jellyfin's view of it
   if [[ -s "$base.nfo" ]]; then landed=with-nfo; else landed=without-nfo; fi
   printf '%s\t%s\n' "$media" "$landed" >>"$STUBLOG/ytdlp-landed.log"

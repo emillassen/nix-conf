@@ -2,7 +2,7 @@ usage() {
   # requested help goes to stdout; usage errors go to stderr
   [[ "${1:-0}" == 0 ]] || exec >&2
   cat <<'EOF'
-Usage: drtv-dl [-d DIR] [-l] [-n] [-r] [-c] [URL...] [extra yt-dlp options...]
+Usage: drtv-dl [-d DIR] [-t DIR] [-l] [-n] [-r] [-c] [URL...] [extra yt-dlp options...]
 
 Download one or more DRTV (dr.dk/drtv) series, seasons or films,
 named so Jellyfin picks them up:
@@ -67,6 +67,12 @@ download holds a sleep inhibitor, so an idle suspend cannot cut it short
 
 Options:
   -d DIR   root of your TV library (default: current directory)
+  -t DIR   do yt-dlp's work (fragments, merging, embedding) on local disk
+           under DIR and move only each finished video into the library:
+           on a network share each of those steps otherwise rewrites the
+           whole file over the network. Needs about three times the
+           largest video free. A video whose move into the library was cut
+           short is noticed and fetched again on the next run with -t.
   -l       don't download; print the episode links instead, one per line
            (e.g. drtv-dl -l URL > links.txt)
   -n       don't download; list videos that are not on disk yet, one per
@@ -91,13 +97,15 @@ EOF
 }
 
 dest="."
+scratch=""
 links_only=0
 check_only=0
 recheck=0
 clean_only=0
-while getopts ":d:clnrh" opt; do
+while getopts ":d:t:clnrh" opt; do
   case "$opt" in
     d) dest="$OPTARG" ;;
+    t) scratch="$OPTARG" ;;
     c) clean_only=1 ;;
     l) links_only=1 ;;
     n) check_only=1 ;;
@@ -381,6 +389,43 @@ errlog="$tmpdir/errlog"
 : >"$broken"
 : >"$errlog"
 
+# -t: yt-dlp downloads, merges and embeds in a work directory on local disk,
+# then moves the finished video into the library. That move is a copy when the
+# library is another filesystem, and not an atomic one: a run killed during it
+# leaves a cut-short video at its final name, which every later run would take
+# for downloaded. The source is deleted only after the copy, so a file still in
+# the work directory whose library copy differs in size is exactly that case,
+# and the library copy goes. Then the work directory is emptied: yt-dlp's
+# leftovers there are not worth resuming. Each library gets its own work
+# directory, so two of them can share one -t. Not under -n, which changes
+# nothing. yt-dlp expands $VAR in --paths, so a "$" in either path is refused
+# rather than send the files somewhere else.
+work=""
+if [[ -n "$scratch" ]]; then
+  lib_abs="$(realpath -m -- "$dest")"
+  work="$(realpath -m -- "$scratch")/drtv-dl-$(printf '%s' "$lib_abs" | sha1sum | cut -c1-12)"
+  if [[ "$lib_abs$work" == *'$'* ]]; then
+    echo "drtv-dl: -t cannot be used when the library or work path contains a \$" >&2
+    exit 1
+  fi
+  if ! mkdir -p -- "$work"; then
+    echo "drtv-dl: could not create the work directory $work" >&2
+    exit 1
+  fi
+  if [[ "$check_only" == 0 ]]; then
+    while IFS= read -r -d '' f; do
+      rel="${f#"$work"/}"
+      lib_copy="$lib_abs/$rel"
+      if [[ -f "$lib_copy" && "$(stat -c %s -- "$f")" != "$(stat -c %s -- "$lib_copy")" ]]; then
+        if rm -f -- "$lib_copy"; then
+          echo "drtv-dl: removed $rel: its move into the library was cut short; downloading it again" >&2
+        fi
+      fi
+    done < <(find "$work" -type f -print0)
+    find "$work" -mindepth 1 -delete
+  fi
+fi
+
 # One template serves both layouts. Films (/drtv/program/ URLs) carry no
 # series/season/episode fields, so every %(field&...|)s piece conditioned on
 # them renders empty and only the movie_name parts (synthesised below) remain:
@@ -396,7 +441,8 @@ errlog="$tmpdir/errlog"
 # dest_tmpl is only for -o templates: yt-dlp expands %(...)s anywhere in the
 # path, so a "%" in the library root itself must be doubled to stay literal.
 dest_tmpl="${dest//\%/%%}"
-outbase="$dest_tmpl/%(series,movie_name)s/%(season_number&Season {:02d}|)s/%(series&{} - |)s%(season_number&S{:02d}|)s%(episode_number&E{:02d}|)s%(series& - |)s%(movie_name,episode,title)s"
+outrel="%(series,movie_name)s/%(season_number&Season {:02d}|)s/%(series&{} - |)s%(season_number&S{:02d}|)s%(episode_number&E{:02d}|)s%(series& - |)s%(movie_name,episode,title)s"
+outbase="$dest_tmpl/$outrel"
 outtmpl="$outbase.%(ext)s"
 
 # DRTV episode titles repeat the series name ("Rolf Rotte: Regnvejrsdagen");
@@ -996,6 +1042,17 @@ fi
 # yt-dlp skips a fragment that still fails after its retries and saves the
 # video anyway - one whose picture stops early, or that jumps. Aborting that
 # video instead leaves the episode missing, so the next run fetches it again.
+#
+# With -t the templates are relative to --paths home, the library, so yt-dlp
+# works under temp and moves the finished files over; an absolute template
+# would make it ignore --paths. The info.json and the thumbnail are written
+# straight to the library either way, so the early NFO still lands first.
+dl_root="$dest_tmpl/"
+paths_args=()
+if [[ -n "$work" ]]; then
+  dl_root=""
+  paths_args=(--paths "home:$lib_abs" --paths "temp:$work")
+fi
 dl_opts=(
   --abort-on-unavailable-fragments
   --embed-metadata
@@ -1004,10 +1061,11 @@ dl_opts=(
   --write-info-json
   --write-thumbnail --convert-thumbnails jpg
   "${meta_args[@]}"
-  --output "$outtmpl"
-  --output "thumbnail:$outbase-thumb.%(ext)s"
-  --output "pl_thumbnail:$dest_tmpl/%(series)s/%(season_number&season{:02d}-poster|poster)s.%(ext)s"
-  --output "pl_infojson:$dest_tmpl/%(series)s/%(season_number&season{:02d}|tvshow)s"
+  ${paths_args[@]+"${paths_args[@]}"}
+  --output "$dl_root$outrel.%(ext)s"
+  --output "thumbnail:$dl_root$outrel-thumb.%(ext)s"
+  --output "pl_thumbnail:$dl_root%(series)s/%(season_number&season{:02d}-poster|poster)s.%(ext)s"
+  --output "pl_infojson:$dl_root%(series)s/%(season_number&season{:02d}|tvshow)s"
   --exec "before_dl:$early_nfo %(__infojson_filename)q"
   --exec "after_move:$announce %(filepath)q %(webpage_url)q"
 )

@@ -150,17 +150,23 @@ while [[ "$dest" == */ && "$dest" != / ]]; do dest="${dest%/}"; done
 #
 # -H everywhere this script hands $dest to find: a library root given as a
 # symlink is otherwise examined as the link itself and never descended into.
+# find's list goes through a file, not a process substitution, so a part of the
+# library it couldn't read fails the function (and -c with it).
 find_leftovers() {
-  local f
+  local f found rc=0
+  found="$(mktemp)"
+  find -H "$dest" -regextype posix-extended -type f \
+    \( -name '*.part' -o -name '*.part-Frag*' -o -name '*.ytdl' -o -name '*.temp' \
+    -o -name '*.fvideo_*' -o -name '*.faudio_*' -o -regex '.*\.f[0-9]+\.[a-z0-9]+' \) \
+    -print0 >"$found" || rc=1
   while IFS= read -r -d '' f; do
     if [[ "${f##*/}" =~ \.f[0-9]+\.[a-z0-9]+$ && -e "${f%.*}.nfo" ]]; then
       continue
     fi
     printf '%s\0' "$f"
-  done < <(find -H "$dest" -regextype posix-extended -type f \
-    \( -name '*.part' -o -name '*.part-Frag*' -o -name '*.ytdl' -o -name '*.temp' \
-    -o -name '*.fvideo_*' -o -name '*.faudio_*' -o -regex '.*\.f[0-9]+\.[a-z0-9]+' \) \
-    -print0)
+  done <"$found"
+  rm -f -- "$found"
+  return "$rc"
 }
 
 fmt_size() {

@@ -61,3 +61,11 @@ done
 
 run_drtv -d "$lib" -c
 assert_contains "a second -c has nothing to do" "$STDERR" "no leftover files in"
+
+# A part of the library find can't read: -c must not call it clean.
+mkdir -p "$lib/Locked"
+chmod 000 "$lib/Locked"
+run_drtv -d "$lib" -c
+chmod 755 "$lib/Locked"
+assert_exit "-c fails when it couldn't go through the whole library" 1
+assert_not_contains "and doesn't claim there is nothing to clean" "$STDERR" "no leftover files in"

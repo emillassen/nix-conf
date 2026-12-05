@@ -56,6 +56,10 @@
     catppuccin.url = "github:catppuccin/nix";
     catppuccin.inputs.nixpkgs.follows = "nixpkgs";
 
+    # Plasma widget showing how long ago each NixOS channel last advanced
+    nixos-channelstatus.url = "github:DocBrown101/org.kde.plasma.nixos.channelstatus";
+    nixos-channelstatus.inputs.nixpkgs.follows = "nixpkgs";
+
     # AI coding agents (claude-code, opencode, gemini-cli, ...)
     # Keeps its own pinned nixpkgs on purpose so the numtide binary cache
     # applies - do NOT set inputs.nixpkgs.follows or the agents rebuild locally.

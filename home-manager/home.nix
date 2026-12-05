@@ -125,7 +125,11 @@
     ++ (with inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}; [
       opencode # Open source coding agent
       gemini-cli # Google Gemini CLI agent
-    ]);
+    ])
+    # NixOS Channel-Status panel widget. Plasma finds it through XDG_DATA_DIRS
+    # (/etc/profiles/per-user/emil/share); a copy under ~/.local/share/plasma
+    # would shadow it.
+    ++ [ inputs.nixos-channelstatus.packages.${pkgs.stdenv.hostPlatform.system}.default ];
 
   # Required to autoload fonts from packages installed via Home Manager
   fonts.fontconfig.enable = true;

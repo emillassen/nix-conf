@@ -66,8 +66,8 @@
       duf # Disk usage analyzer
       easyeffects # Audio effects for PipeWire
       fastfetch # System information tool
-      # FreeCAD from the stable channel: same 1.1.1 today, but prebuilt in the
-      # 26.05 cache — on fresh unstable revs its vtk/pdal dependency chain is
+      # FreeCAD from the stable channel: same 1.1.4 today, but prebuilt in the
+      # 26.11 cache — on fresh unstable revs its vtk/pdal dependency chain is
       # often not cached yet and takes hours to compile locally.
       stable.freecad # Opensource CAD
       ffmpeg # Multimedia framework for video/audio processing

@@ -22,7 +22,7 @@
     # Nixpkgs (primary channel)
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
     # Stable nixpkgs, exposed as pkgs.stable via the stable-packages overlay
-    nixpkgs-stable.url = "github:nixos/nixpkgs/nixos-26.05";
+    nixpkgs-stable.url = "github:nixos/nixpkgs/nixos-26.11";
 
     # Adds disko support for partitioning, formatting and LUKS on disks
     disko.url = "github:nix-community/disko";

@@ -94,6 +94,9 @@
       nix-prefetch # Prefetch any fetcher function call, e.g. a package source
       nvme-cli # NVM-Express user space tooling for Linux
       orca-slicer # G-code generator for 3D printers.
+      # Icon theme (Papirus-Dark is the active one). A hand-installed copy
+      # under ~/.local/share/icons would shadow it.
+      papirus-icon-theme
       pciutils # PCI utilities (lspci, etc.)
       pupdate # Pupdate tool
       # uv's own downloaded CPython is a generic-linux build that NixOS cannot

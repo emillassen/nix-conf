@@ -245,9 +245,7 @@ cost a debugging round.
 
 ## CI/CD — present but intentionally disabled
 
-One workflow exists in `.github/workflows/`, and it is **manually disabled** — the owner doesn't use it currently. Do not assume CI validates anything, and do not re-enable it unless asked; local `nix flake check` is the gate.
-
-- `ci.yml` — flake-checker + `nix flake check`, plus a full `fw13` toplevel build (push to main / PRs / dispatch).
+One workflow exists in `.github/workflows/`, and it is **manually disabled** — the owner doesn't use it currently. Do not assume CI validates anything, and do not re-enable it unless asked; local `nix flake check` is the gate. What `ci.yml` would run is in `README.md`.
 
 Updates are run locally: `scripts/flake-up-safe.sh` for the lock, `pkgs/devilutionx/update.sh` and `pkgs/filebot/update.sh` for the pinned packages. The weekly workflows that used to open update PRs for the first two were removed on 2026-11-10, with their stale bot branches.
 

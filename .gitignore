@@ -6,3 +6,7 @@
 # sops-nix - protect private keys
 secrets/keys/users/*.txt
 **/age/keys.txt
+
+# Claude Code's per-checkout state: session worktrees and local settings
+.claude/worktrees/
+.claude/settings.local.json

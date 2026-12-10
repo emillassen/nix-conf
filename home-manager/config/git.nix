@@ -1,4 +1,12 @@
 _: {
+  # scdaemon's built-in CCID driver cannot open the YubiKey while pcscd
+  # (started by programs.yubikey-manager, which ykman uses) holds the reader:
+  # gpg --card-status then fails with "No such device", and so does signing.
+  # disable-ccid makes scdaemon go through pcscd like everything else.
+  home.file.".gnupg/scdaemon.conf".text = ''
+    disable-ccid
+  '';
+
   programs = {
     git = {
       enable = true;

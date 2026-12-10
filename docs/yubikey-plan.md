@@ -236,6 +236,8 @@ Revisit at the next subkey expiry. If renewal is the moment you would rather not
 
 **If the 2021 keys are pre-5.7, replace them before Phase 2.** Every FIDO2 enrollment is per device, so enrolling the old keys first means doing everything twice.
 
+**Decided 2026-12-10: keep the current keys.** Key A is a YubiKey 5C NFC on firmware 5.4.3. EUCLEAK needs the stolen key, lab equipment and skill, and the setup needs fewer than 25 discoverable credentials (the SSH resident key and the GitHub passkey; LUKS, pam_u2f and Bitwarden two-step are non-resident). Replacing them later means enrolling every FIDO2 credential again.
+
 The OpenPGP subkeys go onto the new keys from the offline backup in one air-gapped session. Afterwards, run `gpg-connect-agent "scd serialno" "learn --force" /bye` to repoint the local stubs ([drduh](https://github.com/drduh/YubiKey-Guide)).
 
 The backup model is **Key A** for daily use and **Key B** kept off-site.

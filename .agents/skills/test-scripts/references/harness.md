@@ -225,7 +225,11 @@ by URL to `$STUBLOG/ytdlp-downloads.log`. `--exec` substitutes `%(filepath)q`
 and `%(webpage_url)q`; `before_dl:` runs after the info.json is written and
 before the download (also for a file already there), with
 `%(__infojson_filename)q`, and `$STUBLOG/ytdlp-landed.log` records whether each
-video's `.nfo` was beside it the moment it was written (`with-nfo`/`without-nfo`). A flat scan of a URL the scenario does not know prints an `ERROR:` and
+video's `.nfo` was beside it the moment it was written (`with-nfo`/`without-nfo`).
+`--paths home:`/`temp:` (drtv-dl's `-t DIR`) resolve relative templates the way
+yt-dlp's `get_output_path` does, an absolute template ignoring them: the video is
+written under temp and moved to home, and each temp path is logged to
+`$STUBLOG/ytdlp-temp.log`. A flat scan of a URL the scenario does not know prints an `ERROR:` and
 exits 1 at the end, as `--ignore-errors` yt-dlp does. A final file already at
 the output name is "already downloaded" (event `already-downloaded`) and is not
 overwritten: a stub that rewrote it made an empty or broken file look repairable

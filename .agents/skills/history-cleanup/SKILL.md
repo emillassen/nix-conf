@@ -14,7 +14,11 @@ argument-hint: "[topic to purge] [--dedup] [--apply]"
 # zsh history cleanup
 
 Run `scripts/clean-history.py`. It reports by default and only writes with
-`--apply`, so the judgement calls stay with the user.
+`--apply`, so the judgement calls stay with the user. It reads `$HISTFILE`,
+else `~/.zsh_history` (`--history PATH` overrides), and puts the backup beside
+it (`--backup-dir DIR` overrides). `--apply` refuses to remove more than 90% of
+the entries without `--force`; with `--dedup` on a long history that limit is
+close, so expect to need it.
 
 **Never filter this file line-wise.** `grep -v`, `sed -i` and friends will cut
 multi-line commands in half and leave the tail behind as a bogus entry. The
@@ -65,7 +69,8 @@ Production` is an uninstalled tool, not prose.
 
 ## Secrets
 
-Redaction is always on and **keeps the command**, replacing only the value:
+Redaction is on unless `--no-redact` is given, and **keeps the command**,
+replacing only the value:
 
 ```
 immich login http://10.0.0.5:2283/api YJEgVvQq1WtTyr…   ->   … <REDACTED:api-key>
@@ -173,3 +178,10 @@ comm -23 <(grep -av REDACTED cleaned | sort -u) <(grep -a "" backup | sort -u)
 ```
 
 Empty output means every surviving line is byte-identical to the original.
+
+## Changing the script
+
+`tests/cases/history-cleanup/` covers it (`./tests/run.sh history-cleanup`): the
+pure functions by import, and `--apply` under real zsh with `HOME`/`ZDOTDIR` on an
+empty scratch directory. The `--apply` case needs zsh, which the `code` VM does
+not have; run it on the laptop.

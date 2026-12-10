@@ -25,21 +25,21 @@ trailing phrase narrows it further, `all` or nothing means all three. An
 argument naming something that is not one of the three scripts is a focus hint —
 still cover all three.
 
-Three programs, roughly 3,500 lines of non-trivial bash:
+Three programs, roughly 3,750 lines of non-trivial bash:
 
 | file                             | lines | what it is                                                           |
 | -------------------------------- | ----- | -------------------------------------------------------------------- |
-| `scripts/flake-up-safe.sh`       | ~1300 | a search algorithm over flake input revisions                        |
-| `pkgs/standardebooks-dl/…-dl.sh` | ~1060 | a rate-limited catalog sync with an on-disk quota ledger             |
-| `pkgs/drtv-dl/drtv-dl.sh`        | ~1070 | a yt-dlp wrapper with skip detection and Jellyfin sidecar generation |
+| `scripts/flake-up-safe.sh`       | ~1340 | a search algorithm over flake input revisions                        |
+| `pkgs/standardebooks-dl/…-dl.sh` | ~1080 | a rate-limited catalog sync with an on-disk quota ledger             |
+| `pkgs/drtv-dl/drtv-dl.sh`        | ~1340 | a yt-dlp wrapper with skip detection and Jellyfin sidecar generation |
 
 The suite also has two cases for the history-cleanup skill's `clean-history.py`
 (`tests/cases/history-cleanup/`), which rewrites the real shell history; they
 import the module for its pure functions and run `--apply` under real zsh with
 `HOME`/`ZDOTDIR` on an empty scratch directory.
 
-A hermetic suite for all of this **already exists** in `tests/` — 63 cases, ~935
-assertions, a full offline run in about a minute and a half. The job is to extend it and
+A hermetic suite for all of this **already exists** in `tests/` — 64 cases, ~930
+assertions, a full offline run in under two minutes. The job is to extend it and
 find defects that are still in there. Building a second harness alongside the
 first is the worst available outcome.
 
@@ -61,10 +61,19 @@ makes a sync re-download a library — all three of which were real.
 5. Read `references/findings.md` before hunting. It lists what is already fixed,
    what was refuted, and where coverage is thin.
 
+## Where the suite can run
+
+On the laptop (or in `nix develop`) everything runs. On the `code` VM, where
+Claude sessions usually run, there is no Nix and no zsh: the suite itself works,
+but `history-cleanup/02-apply` fails with "required tool 'zsh' not found", and
+`tests/build-check.sh`, `nix flake check` and the prettier step in Procedure E
+cannot run. Say which of those were skipped and leave them to the owner on the
+laptop; don't count the zsh failure as a regression.
+
 ## Non-negotiables
 
 1. **Never touch `flake.nix`.** The suite is deliberately not wired into
-   `nix flake check`; Emil decides later whether it becomes a gate. This also
+   `nix flake check`; the owner decides later whether it becomes a gate. This also
    rules out adding bats or shellspec — see `references/harness.md`.
 2. **Never commit.** This repo commits straight to `main` when asked, and this
    is not that ask. Leave the tree for review.
@@ -138,8 +147,10 @@ Work from a hypothesis to a failing test to a fix, in that order.
 4. Assert on stub invocation counts where the claim is about cost — `builds_run`,
    `drtv_extractions`, `stub_count curl-urls`. The efficiency claims in AGENTS.md
    are only testable that way.
-5. Keep the suite offline, hermetic and under a minute.
-6. Run shellcheck on everything added: it is not on the interactive PATH, so use
+5. Keep the suite offline and hermetic, and don't let a case add noticeably to
+   the run's time (`CASE_TIMEOUT` is 120 s per case).
+6. Run shellcheck on everything added: `shellcheck` where it is on PATH (`nix
+   develop`, or `/usr/bin` on the `code` VM), else
    `ls -d /nix/store/*shellcheck*/bin/shellcheck`. `tests/.shellcheckrc` disables
    SC1091, SC2016 and SC2034 with reasons; do not widen it without one.
 
@@ -180,7 +191,7 @@ start>'` lists what this session left in `/tmp`; add `--remove` to delete
    not mtime, which a real run writing into an older directory refreshes), and a
    directory a live process is working in is never removed. It refuses
    to delete by pattern alone, and never touches `tmp.XXXXXXXXXX` names, because
-   Emil runs these scripts for real and one such directory turned out to hold a
+   the owner runs these scripts for real and one such directory turned out to hold a
    genuine sitemap from a killed run. Report anything unattributable instead of
    deleting it.
 4. Re-run `./tests/run.sh` and confirm the run itself adds nothing to `/tmp`.

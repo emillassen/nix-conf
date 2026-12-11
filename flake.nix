@@ -1,22 +1,13 @@
 {
   description = "Emil's NixOS config";
 
-  # the nixConfig here only affects commands run on the flake itself (useful at
-  # install time, before the system config applies) — cache.nixos.org and its
-  # key stay active as the built-in defaults. Honored because emil is in
-  # nix.settings.trusted-users (nixos/configuration.nix).
-  nixConfig = {
-    extra-substituters = [
-      # nix community's cache server
-      "https://nix-community.cachix.org"
-      # numtide cache for llm-agents.nix prebuilt AI agents
-      "https://cache.numtide.com"
-    ];
-    extra-trusted-public-keys = [
-      "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
-      "niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g="
-    ];
-  };
+  # No nixConfig: the binary caches live in nix.settings
+  # (nixos/configuration.nix), where nobody has to accept them. A nixConfig
+  # only reaches the daemon from a trusted user, and the setting that accepts
+  # ours (accept-flake-config) accepts every other flake's too, including
+  # daemon options such as post-build-hook, which run as root
+  # (NixOS/nix#9649). The installer passes the caches with --option instead
+  # (README, Fresh Installation).
 
   inputs = {
     # Nixpkgs (primary channel)
@@ -187,6 +178,10 @@
                 enable = true;
                 name = "sops-encrypted";
                 entry = "${pkgs.writeShellScript "check-sops" ''
+                  # Without pipefail a file yq cannot parse got past: jq read
+                  # empty input, printed nothing and exited 0, which reads as
+                  # "every value encrypted".
+                  set -o pipefail
                   status=0
                   for file in "$@"; do
                     if ! plain="$(${pkgs.yq-go}/bin/yq -o=json '.' "$file" | ${pkgs.jq}/bin/jq -r '

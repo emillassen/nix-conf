@@ -149,8 +149,8 @@ Work from a hypothesis to a failing test to a fix, in that order.
    are only testable that way.
 5. Keep the suite offline and hermetic, and don't let a case add noticeably to
    the run's time (`CASE_TIMEOUT` is 120 s per case).
-6. Run shellcheck on everything added: `shellcheck` where it is on PATH (`nix
-   develop`, or `/usr/bin` on the `code` VM), else
+6. Run shellcheck on everything added: `shellcheck` where it is on PATH
+   (`nix develop`, or `/usr/bin` on the `code` VM), else
    `ls -d /nix/store/*shellcheck*/bin/shellcheck`. `tests/.shellcheckrc` disables
    SC1091, SC2016 and SC2034 with reasons; do not widen it without one.
 

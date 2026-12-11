@@ -9,8 +9,9 @@ MiSTer over SSH. Nothing is installed while the app is running.
   misterzine-jellyfin-update                install the newest release if the MiSTer lacks it
   misterzine-jellyfin-update --build-only   build the package, install nothing
 
-The MiSTer's address comes from --host or $MISTERZINE_HOST. A systemd user
-timer runs this every hour with --auto. Work files live in
+The MiSTer's address comes from --host or $MISTERZINE_HOST. --auto is the
+unattended mode (no prompts, a MiSTer that is off is not an error); nothing
+runs it on a schedule any more. Work files live in
 ~/.cache/misterzine-jellyfin-update.
 """
 import argparse
@@ -413,7 +414,7 @@ def deploy(card, pkg, ident, force=False):
 def setup_ssh(host, user):
     if not KEY.is_file():
         KEY.parent.mkdir(mode=0o700, exist_ok=True)
-        # No passphrase: the timer runs with nobody there to type one.
+        # No passphrase, so --auto can run with nobody there to type one.
         run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', 'misterzine-jellyfin-update', '-f', KEY])
     key = KEY.with_name(KEY.name + '.pub').read_text().strip()
     say('Adding a login key to the MiSTer. When asked for the password, type its root password (default: 1).')
@@ -445,7 +446,7 @@ def main():
     ap.add_argument('--build-only', action='store_true', help='build the package and stop')
     ap.add_argument('--force', action='store_true', help='reinstall even if the MiSTer already has this version')
     ap.add_argument('--setup-ssh', action='store_true', help='create a login key and add it to the MiSTer (asks its password once)')
-    ap.add_argument('--auto', action='store_true', help=argparse.SUPPRESS)       # used by the timer
+    ap.add_argument('--auto', action='store_true', help=argparse.SUPPRESS)       # unattended: no prompts
     ap.add_argument('--card-dir', type=Path, help=argparse.SUPPRESS)              # testing: a local folder as the SD card
     args = ap.parse_args()
 

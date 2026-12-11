@@ -8,8 +8,11 @@ let
   mkSmbSecret = name: {
     sopsFile = ../../secrets/smb.yaml;
     key = name;
-    owner = config.users.users.emil.name;
-    group = config.users.groups.users.name;
+    # Root only: nothing reads these but the smb-credentials template
+    # (common/cifs.nix), which sops-nix renders as root. Owned by emil, they
+    # handed the NAS password to every process emil runs.
+    owner = "root";
+    group = "root";
     mode = "0400";
   };
 in

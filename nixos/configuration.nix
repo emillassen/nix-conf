@@ -95,11 +95,16 @@
       ];
       # Disable 'warning : git tree 'nix-config folder' is dirty'
       warn-dirty = false;
-      # Lets emil pass extra substituters/keys from a flake's nixConfig
-      # (e.g. this flake's own nixConfig at install time)
-      trusted-users = [ "emil" ];
-      # Mirror this flake's nixConfig caches system-wide so builds never depend
-      # on flake-config acceptance (non-interactive runs like nh ignore it).
+      # emil is deliberately NOT a trusted user, and accept-flake-config stays
+      # off. A trusted user is root in all but name: it can hand the root
+      # daemon a post-build-hook, a substituter that runs a program, or
+      # unsigned store paths. With accept-flake-config on as well, any flake
+      # emil ran (`nix run github:...`, `nix develop` in a fresh clone, an AI
+      # agent's build) could do the same through its nixConfig
+      # (NixOS/nix#9649, open since 2023). Nothing here needs either: the
+      # caches below are system-wide, and sudo is still there for root.
+      # The extra binary caches. System-wide, so every build uses them
+      # without any flake's nixConfig being involved.
       extra-substituters = [
         "https://nix-community.cachix.org"
         "https://cache.numtide.com"
@@ -108,9 +113,6 @@
         "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
         "niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g="
       ];
-      # This flake's own nixConfig is the same set of caches — accept it
-      # silently instead of warning on every nh/nixos-rebuild run.
-      accept-flake-config = true;
     };
   };
 
@@ -124,6 +126,12 @@
       systemd-boot = {
         enable = true;
         memtest86.enable = true;
+        # nixpkgs defaults this to true, which lets anyone at the keyboard edit
+        # the kernel command line at boot (init=/bin/sh, then the passphrase
+        # gives a root shell with no login). The menu is hidden (timeout 0) and
+        # nothing here needs boot-time edits; an older generation is still one
+        # Space key-press away.
+        editor = false;
         # Cap stored generations so the 2G ESP doesn't fill up with old kernels/initrds
         configurationLimit = 10;
       };
@@ -195,8 +203,9 @@
     # Enables firmware updates
     fwupd = {
       enable = true;
-      #package = pkgs.fwupd;
-      extraRemotes = [ "lvfs-testing" ];
+      # No lvfs-testing: Framework publishes its 7040 releases to the stable
+      # LVFS remote, and testing only adds the betas, some of which Framework
+      # has held back and which may not be downgradable.
     };
     # Enable fingerprint sensor
     fprintd.enable = true;

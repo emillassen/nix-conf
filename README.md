@@ -16,7 +16,7 @@ Security and privacy:
 - YubiKey for GPG signing and SSH
 - LUKS-encrypted disk via Disko
 - Firewall on by default
-- Mullvad VPN
+- Proton VPN
 
 Desktop:
 
@@ -26,7 +26,7 @@ Desktop:
 Development:
 
 - Zsh with Starship prompt
-- Editors: Neovim (nixvim), Helix, VS Code, Zed
+- Editors: Neovim (nixvim), Helix, VS Code
 - Ghostty terminal
 - Pre-commit hooks (nixfmt, statix, deadnix, prettier, sops check)
 
@@ -104,8 +104,10 @@ Prerequisites:
 4. Partition and format disks with Disko (this mounts the target at `/mnt`):
 
    ```bash
-   sudo nix --experimental-features "nix-command flakes" run github:nix-community/disko -- --mode disko /tmp/nix-conf/nixos/disks.nix
+   sudo nix --experimental-features "nix-command flakes" run --inputs-from /tmp/nix-conf disko -- --mode disko /tmp/nix-conf/nixos/disks.nix
    ```
+
+   `--inputs-from` runs the disko revision pinned in `flake.lock`, not whatever its master branch holds that day.
 
 5. Install the age key onto the target (it needs the mounted `/mnt`, and nixos-install needs the key to decrypt the user password):
 
@@ -116,8 +118,12 @@ Prerequisites:
 6. Install NixOS:
 
    ```bash
-   sudo nixos-install --root /mnt --flake /tmp/nix-conf#fw13 --no-root-passwd
+   sudo nixos-install --root /mnt --flake /tmp/nix-conf#fw13 --no-root-passwd \
+     --option extra-substituters "https://nix-community.cachix.org https://cache.numtide.com" \
+     --option extra-trusted-public-keys "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs= niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g="
    ```
+
+   The two `--option` lines are the binary caches the installed system configures in `nix.settings`. The flake carries no `nixConfig` (see `flake.nix`), so without them anything those caches serve, the AI agents among it, is built from source.
 
 7. Reboot and remove the USB drive.
 

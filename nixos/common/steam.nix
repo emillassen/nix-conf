@@ -8,7 +8,8 @@
     steam = {
       enable = true;
       remotePlay.openFirewall = true; # Open ports in the firewall for Steam Remote Play
-      dedicatedServer.openFirewall = true; # Open ports in the firewall for Source Dedicated Server
+      # No dedicatedServer.openFirewall: it opened 27015 (RCON over TCP) to every
+      # network the laptop joins, for a Source server nothing here hosts.
       # Dedicated gamescope session selectable from the display manager.
       gamescopeSession.enable = true;
       # Proton-GE for better game/anti-cheat compatibility than stock Proton.

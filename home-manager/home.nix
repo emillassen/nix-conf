@@ -21,7 +21,6 @@
     ./config/nixvim.nix
     ./config/zsh/zsh.nix
     ./config/vscode.nix
-    ./config/zed-editor.nix
     ./config/helix.nix
     ./config/games.nix
     ./config/misterzine.nix

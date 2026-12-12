@@ -153,7 +153,7 @@ One workflow exists in `.github/workflows/`, and it is **manually disabled** —
 
 Updates are run locally: `scripts/flake-up-safe.sh` for the lock, `pkgs/devilutionx/update.sh` and `pkgs/filebot/update.sh` for the pinned packages. The weekly workflows that used to open update PRs for the first two were removed on 2026-11-10, with their stale bot branches.
 
-The action versions live in the workflow file itself (Renovate keeps them bumped); they are pinned by tag, not by commit SHA.
+The action versions live in the workflow file itself, pinned by tag, not by commit SHA. Nothing bumps them: the repo has no Renovate config and no Dependency Dashboard. The Renovate app did open action-bump PRs until 2026-09-10 (all merged or closed), and none since. Update them by hand if the workflow is ever turned back on; do not add a Renovate config.
 
 ## Key Patterns & Gotchas
 

@@ -28,12 +28,12 @@ Development:
 - Zsh with Starship prompt
 - Editors: Neovim (nixvim), Helix, VS Code
 - Ghostty terminal
-- Pre-commit hooks (nixfmt, statix, deadnix, prettier, sops check)
+- Pre-commit hooks (nixfmt, statix, deadnix, shellcheck, prettier, sops check)
 
 Applications:
 
 - Productivity: LibreOffice, Nextcloud
-- Media: mpv, Spotify, Calibre, YACReader, drtv-dl (DRTV downloads with Jellyfin naming, NFO metadata and artwork, each one checked for missing or broken streams after download), standardebooks-dl (syncs a Calibre-style ebook library from standardebooks.org, with covers), misterzine-jellyfin-update (keeps the MiSTer's Jellyfin client current, built from public source, checked hourly)
+- Media: mpv, Spotify, Calibre, YACReader, drtv-dl (DRTV downloads with Jellyfin naming, NFO metadata and artwork, each one checked for missing or broken streams after download), standardebooks-dl (syncs a Calibre-style ebook library from standardebooks.org, with covers), misterzine-jellyfin-update (builds the MiSTer's Jellyfin client from public source and installs it over SSH, run by hand)
 - Communication: Discord, Signal
 - System monitoring: btop, fastfetch, s-tui
 
@@ -67,7 +67,9 @@ Applications:
 ├── overlays/default.nix      # Custom package overlays
 ├── pkgs/                     # Custom packages (drtv-dl, standardebooks-dl, misterzine-jellyfin-update, vuescan, devilutionx) + filebot pin
 ├── secrets/                  # Encrypted secrets (SOPS)
-└── scripts/                  # Installation and setup scripts
+├── scripts/                  # Installation, setup and flake-update scripts
+├── tests/                    # Shell test suite (run by hand, see AGENTS.md)
+└── docs/                     # Longer plans behind TODO.md
 ```
 
 ## Installation
@@ -224,7 +226,7 @@ Used for GPG signing and SSH authentication. Run `./scripts/setup-yubikey.sh` to
 
 ## Development
 
-Pre-commit hooks: nixfmt, statix, deadnix, prettier, and a sops encryption check.
+Pre-commit hooks: nixfmt, statix, deadnix, shellcheck, prettier, and a sops encryption check.
 
 ```bash
 nix fmt                    # format all Nix files

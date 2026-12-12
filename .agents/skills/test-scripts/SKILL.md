@@ -145,7 +145,7 @@ Work from a hypothesis to a failing test to a fix, in that order.
    these scripts' most important guarantees are about files they leave behind or
    restore, and `assert_files_identical` is what "left exactly as found" means.
 4. Assert on stub invocation counts where the claim is about cost — `builds_run`,
-   `drtv_extractions`, `stub_count curl-urls`. The efficiency claims in AGENTS.md
+   `drtv_extractions`, `stub_count curl-urls`. The efficiency claims in `docs/flake-up-safe.md`
    are only testable that way.
 5. Keep the suite offline and hermetic, and don't let a case add noticeably to
    the run's time (`CASE_TIMEOUT` is 120 s per case).
@@ -167,10 +167,11 @@ reasoning that produced those two.
 
 ## Procedure E: keep the documentation true
 
-AGENTS.md documents all three scripts in unusual detail and each script carries
-its own usage block. Behaviour changes update both in the same pass; stale docs
-here are loud. After editing AGENTS.md run
-`/nix/store/*prettier*/bin/prettier --write AGENTS.md` — `nix flake check`
+`docs/flake-up-safe.md` and the READMEs in `pkgs/drtv-dl/` and
+`pkgs/standardebooks-dl/` document the three scripts in unusual detail, and each
+script carries its own usage block. Behaviour changes update both in the same pass;
+stale docs here are loud. After editing one run
+`/nix/store/*prettier*/bin/prettier --write <file>` — `nix flake check`
 discards the hook's auto-fix and only prints a diff.
 
 After touching a `pkgs/**/*.sh`, run `./tests/build-check.sh`: those builds are

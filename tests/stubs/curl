@@ -29,7 +29,7 @@
 #
 # Supports the flags the three scripts actually pass: -o, -w (%{http_code} and
 # %{url_effective}), -f, -s/-S, -L, -A, -H, -I, -m, --connect-timeout,
-# --max-time, --retry.
+# --max-time, --retry, --proto, --proto-redir (both accepted and ignored).
 set -uo pipefail
 
 printf '%s\n' "$*" >>"${STUBLOG:?}/curl.log"
@@ -47,7 +47,7 @@ while [[ $# -gt 0 ]]; do
     wfmt="$2"
     shift
     ;;
-  -A | --user-agent | -H | --header | -m | --max-time | --connect-timeout | --retry)
+  -A | --user-agent | -H | --header | -m | --max-time | --connect-timeout | --retry | --proto | --proto-redir)
     shift
     ;;
   -*)

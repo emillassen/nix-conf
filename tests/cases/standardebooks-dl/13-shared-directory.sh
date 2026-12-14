@@ -101,3 +101,24 @@ assert_eq "the ledgered edition is refilled under its own name" \
   "https://standardebooks.org/ebooks/homer/the-iliad/alexander-pope" "$(opf_id "$first")"
 assert_eq "and the new one goes beside it" \
   "https://standardebooks.org/ebooks/homer/the-iliad/william-cowper" "$(opf_id "$second")"
+
+# --- the ledger is lost after both editions were filed ---------------------------
+# A review read the recovery as bringing back only one of the two. It does not:
+# each edition's own epub names its slug, including the set-apart one, so the
+# rebuilt ledger maps both, and nothing is fetched again.
+se_init
+se_book homer/the-iliad/alexander-pope "Homer" "The Iliad"
+se_book homer/the-iliad/william-cowper "Homer" "The Iliad"
+se_sitemap
+lib="$SE_LIB"
+ledger="$lib/.standardebooks-dl-index.tsv"
+run_sedl -d "$lib"
+rm -f "$ledger" "$STUBLOG/curl-urls.log"
+run_sedl -d "$lib"
+assert_exit "a lost ledger over two editions: exits 0" 0
+assert_contains "both are recovered" "$STDERR" "recovered 2 book(s) from 2 epub(s)"
+assert_file_contains "the first under the plain name" "$ledger" \
+  "homer/the-iliad/alexander-pope	Homer/The Iliad"
+assert_file_contains "the second under its own" "$ledger" \
+  "homer/the-iliad/william-cowper	Homer/The Iliad (william-cowper)"
+assert_eq "and nothing is downloaded again" 0 "$(stub_count curl-urls /downloads/)"

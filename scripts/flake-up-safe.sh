@@ -250,20 +250,33 @@ on_signal() {
     wait "$NIX_CHILD" 2>/dev/null || true
   fi
   echo >&2
-  echo "interrupted." >&2
+  # Past SUCCESS=1 the search is over and flake.lock already holds its result;
+  # only the report was cut short, and cleanup (rightly) leaves the lock as it
+  # is. A bare "interrupted." there read as "nothing was changed".
+  if [ "$SUCCESS" -eq 1 ]; then
+    echo "interrupted after the search finished; flake.lock holds its result." >&2
+  else
+    echo "interrupted." >&2
+  fi
   exit 130
 }
 trap on_signal INT TERM HUP
 
 # Resolve the build target. With one nixosConfiguration (the usual case) the host
 # needs no flag; with several, -H picks. A -t without a flake reference is taken
-# as an attr of this flake, so `-t devilutionx` works from any directory.
+# as an attr of this flake, so `-t devilutionx` works from any directory, and so
+# does `-t .#devilutionx`.
 if [ -n "$TARGET" ]; then
   # -t names the thing to build outright, so a -H alongside it has nothing left
   # to decide. Ignoring one of two contradictory flags is the kind of thing you
   # find out about after a two-hour run built something else.
   [ -z "$HOST" ] || die "--target and --host cannot be combined (-t already names what to build)"
+  # `.#ATTR` (and a bare `#ATTR`) is how a flake attr is usually written, and
+  # means this flake: the lock being searched is $FLAKE_DIR's, so a `.` that
+  # nix resolved against the current directory would build some other flake
+  # (or nothing) and judge every revision by it.
   case "$TARGET" in
+  .#* | '#'*) TARGET="$FLAKE_DIR#${TARGET#*#}" ;;
   *'#'*) ;;
   *) TARGET="$FLAKE_DIR#$TARGET" ;;
   esac
@@ -510,9 +523,21 @@ run_nix() {
   local log="$1" outf="$2" start=$SECONDS rc=0 pid
   shift 2
   if [ "$VERBOSE" -eq 1 ]; then
-    # A pipeline rather than a process substitution, so the log is complete by
-    # the time the caller reads it back looking for the failure.
-    { "$@" 8<&- 2>&1 >"$outf" | tee -a "$log" >&2; } || rc=$?
+    # nix and tee both in the background and waited for, like the other two
+    # routes: a foreground pipeline held a SIGTERM until the build finished,
+    # and gave on_signal no pid to kill. A FIFO rather than a process
+    # substitution, so tee can be waited for too - the log has to be complete
+    # by the time the caller reads it back looking for the failure. tee ends
+    # on its own when nix (or the trap that kills it) closes the write end.
+    rm -f "$WORKDIR/verbose.fifo"
+    mkfifo "$WORKDIR/verbose.fifo"
+    tee -a "$log" <"$WORKDIR/verbose.fifo" >&2 8<&- &
+    pid=$!
+    "$@" 8<&- >"$outf" 2>"$WORKDIR/verbose.fifo" &
+    NIX_CHILD=$!
+    wait "$NIX_CHILD" || rc=$?
+    NIX_CHILD=""
+    wait "$pid" || true
   elif [ "$TTY" -eq 1 ]; then
     "$@" 8<&- >"$outf" 2>>"$log" &
     pid=$!
@@ -927,7 +952,18 @@ try_cand() {
     return
   fi
   printf '    %-38s %s\n' "${CAND_LABEL[$i]}" "${rev:0:10}"
-  try_state "bisect $name@${rev:0:8}" "pin:$name:$slug:$rev" || rc=$?
+  # Composed here rather than through try_state, because a pin that could not
+  # be written is not a build verdict: `nix flake lock --override-input` fails
+  # when the revision cannot be fetched (a network blip, a rate limit), and
+  # recording that as "bad" let the bisect settle on an older revision while the
+  # newer one was never built. It is an unresolved candidate instead - walked
+  # past, not cached, and reported as possibly newer.
+  state_tokens "pin:$name:$slug:$rev"
+  if ! compose "${TOKENS[@]}"; then
+    printf '    %-38s (could not pin; skipping)\n' "${CAND_LABEL[$i]}"
+    return 2
+  fi
+  trial "bisect $name@${rev:0:8}" || rc=$?
   # Read back from the lock the trial actually used, so the age is the composed
   # one and not something inferred from the candidate's label.
   REV_TS[$rev]="$(locked_ts "$name")"

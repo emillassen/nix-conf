@@ -152,7 +152,7 @@ is the only way the efficiency claims in `docs/flake-up-safe.md` can be checked.
 | `verdict.sh`                       | stdin is the combination; exit 0 = this lock builds             |
 | `eval.sh`                          | same shape, for `nix path-info`                                 |
 | `check.sh`                         | same shape, for `nix flake check`                               |
-| `pin-noop` / `pin-fail`            | `--override-input` stops writing / fails                        |
+| `pin-noop` / `pin-fail`            | `--override-input` stops writing / fails (NAME, or NAME@REV)    |
 | `update-fail` / `update-fail-once` | a wall / a transient blip                                       |
 | `diff`                             | output for `nix store diff-closures`                            |
 | `eval-writes-lock`                 | `nix eval` rewrites flake.lock unless `--no-write-lock-file`    |

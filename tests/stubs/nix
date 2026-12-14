@@ -20,6 +20,7 @@
 #                                               the target's .drv says nothing about
 #   diff        optional                        `nix store diff-closures` output
 #   pin-noop    optional flag file              --override-input stops writing
+#   pin-fail    optional, NAME or NAME@REV/line  --override-input fails for it
 #   update-fail optional, one input name/line   `nix flake update` fails for it
 #   update-fail-once  same, but consumed on use  a transient blip, not a wall
 #   eval-writes-lock  optional flag file         `nix eval` rewrites flake.lock, as
@@ -198,7 +199,9 @@ flake)
     [[ -n "$dir" ]] || die "flake lock: no flake directory given"
     [[ -n "$name" ]] || die "flake lock: no --override-input given"
     rev="${ref##*/}"
-    if [[ -f "$SIM/pin-fail" ]] && grep -qxF "$name" "$SIM/pin-fail"; then
+    # A line is an input name (every pin of it fails) or NAME@REV (that one
+    # revision cannot be fetched).
+    if [[ -f "$SIM/pin-fail" ]] && grep -qxF -e "$name" -e "$name@$rev" "$SIM/pin-fail"; then
       echo "error: cannot pin $name" >&2
       exit 1
     fi

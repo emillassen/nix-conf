@@ -4,7 +4,8 @@
 # script draws its elapsed-time line, and the trap used to exit with that child
 # still building - consuming the machine after the run said it had stopped. Off
 # a terminal the trap could not even run until the foreground build finished,
-# which for a world rebuild is hours of ignoring the signal.
+# which for a world rebuild is hours of ignoring the signal - and -v's tee
+# pipeline kept doing exactly that after the other two routes were fixed.
 . "${TESTS_DIR:?}/lib/harness.sh"
 . "$TESTS_DIR/lib/sim-flake.sh"
 test_init "flake-up-safe: a signal stops the build it interrupts"
@@ -45,7 +46,7 @@ interrupt() {
     fail "harness: the tip's build never started"
     return
   }
-  fus="$(pgrep -f -x "$HARNESS_BASH $FLAKE_UP_SAFE -f $FLAKE")"
+  fus="$(pgrep -f -x "$HARNESS_BASH $FLAKE_UP_SAFE -f $FLAKE${EXTRA:+ $EXTRA}")"
   kill -"$sig" "$fus" 2>/dev/null
   for i in $(seq 50); do
     kill -0 "$fus" 2>/dev/null || break
@@ -65,14 +66,18 @@ interrupt() {
   wait "$runner" 2>/dev/null
 }
 
-for route in terminal pipe; do
+# verbose: -v ran nix in a foreground `| tee` pipeline, so it waited for the
+# build like the pipe route once did, and on_signal had no pid to kill.
+for route in terminal pipe verbose; do
+  EXTRA=""
+  [[ "$route" == verbose ]] && EXTRA="-v"
   for sig in TERM HUP; do
     setup
     if [[ "$route" == terminal ]]; then
       script -qec "env PATH='$(test_path)' '$HARNESS_BASH' '$FLAKE_UP_SAFE' -f '$FLAKE'; sleep 10" /dev/null \
         >"$TMP/out" 2>&1 &
     else
-      env PATH="$(test_path)" "$HARNESS_BASH" "$FLAKE_UP_SAFE" -f "$FLAKE" >"$TMP/out" 2>&1 &
+      env PATH="$(test_path)" "$HARNESS_BASH" "$FLAKE_UP_SAFE" -f "$FLAKE" ${EXTRA:+"$EXTRA"} >"$TMP/out" 2>&1 &
     fi
     interrupt "$sig" $!
     assert_eq "$route, SIG$sig: the run stops promptly" 1 "$STOPPED_RUNNER"

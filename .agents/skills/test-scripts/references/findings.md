@@ -75,6 +75,18 @@ not re-report them as new.
 | drtv-dl: **Medium.** Every non-comment first token of `drtv-series.txt` reached yt-dlp, which takes a non-URL for an option (`--exec` runs commands); the file sits on a share. Only dr.dk URLs are read from it now, and a bare ID's resolution (from the page's answer) is held to the same rule.      | `drtv-dl/08-subscription-file`, `drtv-dl/09-bare-id-urls` |
 | clean-history.py: **High.** The reread under `history_lock` opened and closed a second descriptor, which drops the process's fcntl lock, so a `HIST_FCNTL_LOCK` shell could append before the replace and lose that line. The lock now yields its descriptor and the reread goes through it (`read_fd`). | `history-cleanup/03-lock`                                 |
 
+Followed up the same day, from the review's open list:
+
+| Finding                                                                                                                                                                                                                                                                                                                                                                            | Case                                                  |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| flake-up-safe: `-t '.#ATTR'` (or `#ATTR`) left the `.` to nix, which resolved it against the current directory, so a run from elsewhere composed this flake's lock and built another flake's attr. Now `$FLAKE_DIR#ATTR`.                                                                                                                                                          | `flake-up-safe/16-target-and-host`                    |
+| flake-up-safe: **Medium.** A pin that `nix flake lock --override-input` could not write (the revision failed to fetch) went through `try_state` and was cached as a failed build, so the bisect settled older and claimed it newest. try_cand composes itself now and returns 2: unresolved, reported as possibly newer. The `pin-fail` stub file takes `NAME@REV` lines for it.   | `flake-up-safe/33-pin-failure`                        |
+| flake-up-safe: `-v` ran nix in a foreground `\| tee` pipeline, so SIGTERM/SIGHUP waited for the build and the trap had no pid to kill. nix and tee are background jobs joined by a FIFO now.                                                                                                                                                                                       | `flake-up-safe/32-signal-stops-child` (verbose route) |
+| drtv-dl: **Medium.** Poster URLs from an info.json (on the share) went to curl as they were: `file://` copied a local file onto the share. `fetch_image` takes https only, redirects included.                                                                                                                                                                                     | `drtv-dl/06-posters`                                  |
+| drtv-dl: **Medium.** The `-t` work directory has a predictable name and no lock: a symlink or another user's directory at it was written into, and a second run on the same library emptied the first one's work directory and could delete a video it was still moving. Now refused unless it is the user's own real directory, and flocked (fd 9) for the run; util-linux added. | `drtv-dl/16-scratch-dir`                              |
+
+Outside the suite: `scripts/pre-install-secrets.sh fetch` also checks that the key opens `emil_password_hash` and both SMB values before disko (untested: it runs `sops`, which the session's rules hold back), and flake-up-safe's trap says the lock holds the result when a signal lands after `SUCCESS=1` (the review read `SUCCESS=1` as set too early; it is set once the lock is final, and moving it would make a Ctrl-C during the report undo a verified result).
+
 The two `assert_not_contains … yt-dlp` checks in 08 and 09 do not fail on their
 own when the fix is reverted (08: `read -r url _` only ever passed the first
 token, `--exec`, never its argument; 09: under `-n` a non-URL probe argument
@@ -130,6 +142,15 @@ evidence.
   walk, which is the next fallback anyway, so the `${NH_FLAKE-…}` vs `:-` spelling
   cannot mis-decide.
 
+- **standardebooks-dl's ledger recovery does bring back both editions of a
+  collision** (the 2026-12-14 review said one). Each edition's epub names its own
+  slug, the set-apart one included, so `rebuild_index` maps both and nothing is
+  fetched again (`13-shared-directory`, last section).
+- **drtv-dl's `-t` recovery needs no record of what was cut short.** A file is in
+  the work directory only until its move completes, and a cut-short copy is
+  smaller than its source, so the size test finds exactly those; the one way to
+  get a false positive was a second run, which the flock now refuses.
+
 ## Corrected documentation
 
 The measured claim in `docs/flake-up-safe.md` for the bad-good-bad-good window was half right. On a
@@ -171,10 +192,8 @@ genuinely uncovered.
 - **`06-quota-concurrency` is scheduling-dependent**: the fake `sleep` returns at
   once, so the "child blocked on the lock" phase does not prove the child ever
   tried. It still catches a removed lock under the stress phase in practice.
-- **The verbose (`-v`) route still runs nix in the foreground**, inside a
-  `tee` pipeline, so a SIGTERM there waits for the build like the old pipe
-  route did. Killing a pipeline member from the trap needs its pid, which a
-  plain pipeline does not give.
+- **A signal after `SUCCESS=1`** (during `diff-closures` or the report) is not
+  exercised; only its message changed.
 - **Subtitle and metadata embedding** (`--embed-subs`, ffmpeg) and yt-dlp's
   `--parse-metadata` engine are out of scope by design. Say so again rather than
   faking them badly.

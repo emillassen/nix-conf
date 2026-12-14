@@ -22,3 +22,17 @@ assert_contains "and says why" "$STDERR" "--target and --host cannot be combined
 run_flake_up_safe -f "$FLAKE" -t devilutionx -n
 assert_exit "-t alone is fine" 0
 assert_contains "the target is this flake's attr" "$STDOUT" "target:   $FLAKE#devilutionx"
+
+# `.#ATTR` is this flake too, whichever directory the run starts in. Left to
+# nix, the `.` resolved against the current directory, so the search composed
+# this flake's lock and judged every revision by some other flake's build.
+mkdir -p "$TMP/elsewhere"
+cd "$TMP/elsewhere" || exit 1
+run_flake_up_safe -f "$FLAKE" -t '.#devilutionx' -n
+assert_exit ".#ATTR is fine" 0
+assert_contains ".#ATTR is this flake's attr, not the cwd's" "$STDOUT" "target:   $FLAKE#devilutionx"
+run_flake_up_safe -f "$FLAKE" -t '#devilutionx' -n
+assert_contains "so is a bare #ATTR" "$STDOUT" "target:   $FLAKE#devilutionx"
+# A flake reference of its own is left as given.
+run_flake_up_safe -f "$FLAKE" -t 'path:/x#y' -n
+assert_contains "another flake's ref is untouched" "$STDOUT" "target:   path:/x#y"

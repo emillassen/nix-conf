@@ -74,6 +74,7 @@ Options:
            whole file over the network. Needs about three times the
            largest video free. A video whose move into the library was cut
            short is noticed and fetched again on the next run with -t.
+           One run at a time per library and DIR.
   -l       don't download; print the episode links instead, one per line
            (e.g. drtv-dl -l URL > links.txt)
   -n       don't download; list videos that are not on disk yet, one per
@@ -433,12 +434,30 @@ if [[ -n "$scratch" ]]; then
     echo "drtv-dl: could not create the work directory $work" >&2
     exit 1
   fi
+  # The name is predictable, and -t is often /tmp: whoever made it first owns
+  # it. One that is a symlink or someone else's is refused rather than written
+  # into (and emptied, below).
+  if [[ -L "$work" || ! -d "$work" || ! -O "$work" ]] || ! chmod 700 -- "$work"; then
+    echo "drtv-dl: $work is not a directory of your own; refusing to use it" >&2
+    exit 1
+  fi
   # The work directory is emptied only once every cut-short copy is gone: if
   # one could not be compared or removed (the share read-only, or gone for a
   # moment), its complete source here is the only good copy left, and the
   # truncated one in the library would pass for downloaded from then on. So
   # the run stops with both left as they are, and the next one tries again.
+  #
+  # Held for the whole run (fd 9 is inherited by yt-dlp, which is the part
+  # doing the moving): a second run on the same library with the same -t
+  # would otherwise empty this run's work directory under it, and could take
+  # a video it is still copying into the library for one cut short and delete
+  # it. Not under -n, which never touches the work directory.
   if [[ "$check_only" == 0 ]]; then
+    exec 9<"$work"
+    if ! flock -n 9; then
+      echo "drtv-dl: another drtv-dl is downloading into this library with -t $scratch" >&2
+      exit 1
+    fi
     recovery_failed=0
     while IFS= read -r -d '' f; do
       rel="${f#"$work"/}"
@@ -1223,6 +1242,21 @@ ensure_poster() {
 # poster is the placeholder, overwrite the downloaded file with the best of
 # those instead.
 placeholder_image="ImageId='16099618'"
+
+# Every image URL comes out of an info.json, which sits in the library on a
+# share and is read back from there, so it is not taken on trust: anything but
+# https is refused, and so is a redirect to anything else. A file:// URL would
+# otherwise have curl copy a local file - the age key, say - into poster.jpg on
+# the share, and a URL starting with a dash would be read as an option.
+fetch_image() {
+  local url="$1" out="$2"
+  if [[ "$url" != https://* ]]; then
+    warn "ignored an image URL that is not https: ${url:0:80}"
+    return 1
+  fi
+  curl -fsSL -m 30 --proto =https --proto-redir =https -o "$out" "$url"
+}
+
 fix_placeholder_poster() {
   local json="$1" target="$2" url
   jq -e --arg ph "$placeholder_image" \
@@ -1241,7 +1275,7 @@ fix_placeholder_poster() {
   # Format=png without the apostrophes and never matches DR's URLs at all -
   # which left every replaced poster a PNG under a .jpg name.
   url="${url//"Format='png'"/"Format='jpg'"}"
-  if curl -fsSL -m 30 -o "$target.tmp" "$url"; then
+  if fetch_image "$url" "$target.tmp"; then
     mv -- "$target.tmp" "$target"
     echo "drtv-dl: replaced placeholder poster: $target"
   else
@@ -1297,7 +1331,7 @@ while IFS= read -r -d '' f; do
           | .url // "" | select(contains($ph) | not)] | first) // empty
         end' "$f")"
       if [[ -n "$poster_url" && ! -e "$dir/poster.jpg" ]]; then
-        curl -fsSL -m 30 -o "$dir/poster.jpg" "$poster_url" || rm -f "$dir/poster.jpg"
+        fetch_image "$poster_url" "$dir/poster.jpg" || rm -f "$dir/poster.jpg"
       fi
       ;;
   esac

@@ -86,8 +86,10 @@ the right node only by coincidence — and llm-agents deliberately carrying its 
 node is exactly where the coincidence fails. The working tree's `flake.lock` is backed up
 before the first nix command (host discovery's `nix eval` included, which also gets
 `--no-write-lock-file`) and restored on any failure, Ctrl-C, SIGTERM or SIGHUP; nix runs
-in the background and is waited for, so a signal is acted on at once and stops the nix
-that is running instead of leaving it building. An flock on the flake directory refuses
+in the background and is waited for (under `-v` too, with `tee` reading a FIFO), so a
+signal is acted on at once and stops the nix that is running instead of leaving it
+building. A signal during the closing report, once the result is verified and written,
+leaves that result in place and says so. An flock on the flake directory refuses
 a second run against the same checkout (fd 8, closed for every nix the run starts so no
 child can outlive it holding the lock). The run ends with `nix store diff-closures` against the
 baseline, so the result is reported in packages
@@ -95,5 +97,5 @@ and not only in revisions. `-f DIR` picks the flake (default: the script's own r
 `$NH_FLAKE`, else the first `flake.nix` at or above `$PWD`), `-i NAME` restricts the search
 to one input, `-v` streams nix's own output instead of a progress line. `-d N` is a count
 of candidates, not a span of days — a candidate is a day for a commit search and a release
-for a channel, and a rolling channel publishes several a day. `-t ATTR` names the build
+for a channel, and a rolling channel publishes several a day. `-t ATTR` (or `.#ATTR`, always this flake's) names the build
 outright and is refused alongside `-H`.

@@ -5,7 +5,8 @@
 #
 #   fetch    Before disko. Stages the age key at /tmp/fw13-age-key.txt and uses
 #            it to decrypt secrets/luks.yaml to /tmp/secret.key, the
-#            passwordFile nixos/disks.nix hands to cryptsetup.
+#            passwordFile nixos/disks.nix hands to cryptsetup. Also checks the
+#            key opens every secret the installed system declares.
 #   install  After disko has mounted the target at /mnt, before nixos-install.
 #            Copies the staged key to /mnt/home/emil/.config/sops/age/keys.txt
 #            and deletes both staged files.
@@ -90,6 +91,21 @@ fetch() {
     echo "secrets/luks.yaml decrypted to an empty luks_key." >&2
     exit 1
   fi
+
+  # Being a .sops.yaml recipient does not mean the other files were encrypted
+  # to this key (one left behind by a rotation was not), and opening luks.yaml
+  # proves nothing about them. nixos-install's activation needs
+  # emil_password_hash and the running system needs the SMB credentials, so a
+  # file this key cannot open has to stop the install here, before disko wipes
+  # the disk, not after.
+  local name
+  for name in system:emil_password_hash smb:smb_username smb:smb_password; do
+    if ! SOPS_AGE_KEY_FILE="$tmp_age" sops decrypt --extract "[\"${name#*:}\"]" \
+      "$repo/secrets/${name%%:*}.yaml" >/dev/null; then
+      echo "The age key cannot read ${name#*:} from secrets/${name%%:*}.yaml." >&2
+      exit 1
+    fi
+  done
 
   mv -f "$tmp_age" "$STAGE"
   mv -f "$tmp_luks" "$LUKS_KEY"

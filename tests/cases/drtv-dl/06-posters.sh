@@ -64,3 +64,21 @@ assert_exit "a show with no artwork still exits 0" 0
 assert_file_exists "and its episode arrives" "$DRTV_LIB/Bar/Season 01/Bar - S01E01 - En.mp4"
 assert_file_missing "with no poster invented" "$DRTV_LIB/Bar/poster.jpg"
 assert_contains "and no warning about it" "$STDERR" "no warnings"
+
+# --- an image URL that is not https is never fetched ------------------------------
+# The info.json is read back from the library on a share. A file:// URL in it
+# had curl copy a local file into poster.jpg there; a leading dash was an option.
+drtv_init
+s3="https://www.dr.dk/drtv/saeson/baz_s01_3"
+e3="https://www.dr.dk/drtv/episode/baz_ep1_4"
+drtv_meta "$s3" "$(jq -n --arg ph "$ph" '
+  {series:"Baz", season_number:1, thumbnails:[
+    {id:"poster", url:$ph}, {id:"square", url:"file:///etc/hostname"}]}')"
+drtv_child "$s3" "$e3"
+drtv_video "$e3" '{"id":"4","ext":"mp4","series":"Baz","season_number":1,
+  "episode_number":1,"episode":"En","title":"En"}'
+rm -f "$STUBLOG/curl-urls.log"
+run_drtv -d "$DRTV_LIB" "$s3"
+assert_exit "a show with a non-https image still exits 0" 0
+assert_not_contains "the file:// URL never reaches curl" "$(stub_log curl-urls)" "file://"
+assert_contains "and it is named in a warning" "$STDERR" "not https: file:///etc/hostname"

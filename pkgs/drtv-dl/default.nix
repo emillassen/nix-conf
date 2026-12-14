@@ -12,6 +12,7 @@
   findutils,
   gawk,
   gnused,
+  util-linux,
 }:
 let
   # DRTV episode pages no longer embed the season/show object, so the episode
@@ -42,6 +43,7 @@ writeShellApplication {
     findutils # the info.json sweeps
     gnused # summary indentation
     gawk # reading the plots of the NFOs already beside a new episode
+    util-linux # flock on the -t work directory
   ];
   text = builtins.readFile ./drtv-dl.sh;
 }

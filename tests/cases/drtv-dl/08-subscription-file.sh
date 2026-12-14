@@ -52,3 +52,22 @@ RUN_CWD=""
 assert_exit "exits 1" 1
 assert_contains "and says where it looked" "$STDERR" \
   "no URLs given and no ./drtv-series.txt to read them from"
+
+# --- a line that is not a dr.dk URL --------------------------------------------------
+# On the command line a non-URL argument is a yt-dlp option, and some of those run
+# commands. The file lives on a share other machines can write to, so a line in it
+# never becomes an option: it is skipped, loudly, and the URLs around it still run.
+{
+  printf '%s\n' "$s1"
+  printf -- '--exec "touch pwned"\n'
+  printf 'https://evil.example/drtv/saeson/x_s01_9\n'
+} >"$lib/drtv-series.txt"
+RUN_CWD="$lib" run_drtv -n
+RUN_CWD=""
+assert_contains "the option line is named" "$STDERR" \
+  "ignoring \"--exec\" in ./drtv-series.txt: not a dr.dk URL"
+assert_contains "so is a URL off dr.dk" "$STDERR" \
+  "ignoring \"https://evil.example/drtv/saeson/x_s01_9\" in ./drtv-series.txt"
+assert_contains "the dr.dk URL is still read" "$STDERR" "using 1 URLs from ./drtv-series.txt"
+assert_contains "and used" "$(stub_log yt-dlp)" "$s1"
+assert_not_contains "no --exec of the file's reaches yt-dlp" "$(stub_log yt-dlp)" "touch pwned"

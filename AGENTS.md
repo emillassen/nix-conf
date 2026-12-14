@@ -145,7 +145,7 @@ cost a debugging round.
 - `system.yaml` → `emil_password_hash` (`neededForUsers = true`), decrypted to `/run/secrets-for-users/`.
 - `luks.yaml` → LUKS key, **intentionally not declared** in `sops.nix`: it is only used at install time by disko, so it never lands on the running system.
 - A `sops-secrets-validation` oneshot service checks at boot that secrets are readable; paths are derived from `config.sops.secrets.<name>.path` (the location differs for `neededForUsers` secrets). It has no dependency on sops-nix itself: there is no `sops-nix.service` (secrets are installed by an activation script, or by `sops-install-secrets.service` before `sysinit.target` with `useSystemdActivation`), and requiring that nonexistent unit kept the validator from ever running.
-- The `sops-encrypted` pre-commit hook parses each file pre-commit hands it (`secrets/**.yaml`) with yq and fails unless there is `sops` metadata and every value outside it is an `ENC[...]` string — the old `grep -q "sops:"` passed plaintext that kept its metadata block, or a comment mentioning `sops:`. More detail in `secrets/README.md`.
+- The `sops-encrypted` pre-commit hook parses each file pre-commit hands it (`secrets/**.yaml`) with yq and fails unless there is `sops` metadata with an encrypted `mac` and every value outside it (`false` and `null` included, which jq's `paths(scalars)` skipped) is a complete `ENC[AES256_GCM,data:…,iv:…,tag:…,type:…]` string — the old `grep -q "sops:"` passed plaintext that kept its metadata block, or a comment mentioning `sops:`. More detail in `secrets/README.md`.
 
 ## CI/CD — present but intentionally disabled
 

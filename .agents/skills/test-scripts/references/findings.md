@@ -50,6 +50,7 @@ not re-report them as new.
 | **High.** Two slugs with the same sanitized author/title shared a directory and mixed their formats. Now a directory the ledger or an epub on disk gives to another entry is never taken; a later comer is `Title (slug-tail)`.                                                                                      | `13-shared-directory`              |
 | `-n` created, locked and pruned the quota ledger, and beside a lost ledger reported a complete library as missing. Now a read-only count, and the mapping is recovered into scratch.                                                                                                                                 | `10-dry-run-and-catalog`           |
 | A 200 followed by a curl error (18/23/28) was not recorded in the quota, though the site counted it. Now `fetch_url` returns 3 for it and both callers record it.                                                                                                                                                    | `05-fetch-backoff`, `11-…`         |
+| **Low.** `find "$dest"` without `-H`: a `-d` given as a symlink was never descended, so `-r` scanned nothing and a lost ledger was recovered as an empty library (every book fetched again). All four finds over the library take `-H` now, as drtv-dl's did.                                                        | `02-dest-forms`                    |
 
 ### `pkgs/drtv-dl/drtv-dl.sh`
 
@@ -65,6 +66,26 @@ not re-report them as new.
 | **Medium.** A video that failed its check waited for the next run to be fetched again, and DR rotates some series' episodes out within days, which is how an episode was lost for good. Now it is downloaded once more in the same run; the summary and exit status count only videos whose second copy fails too, once each. | `12-download-check`                    |
 | **Medium.** NFOs were written at the end of the run, after Jellyfin had already added each video, and Jellyfin reads an NFO only when it adds the item: 463 episodes kept their file name and no description. A `before_dl` hook now writes each NFO before its video lands.                                                  | `15-nfo-before-video`                  |
 | **Low.** Many episodes carried no description of their own: DR's expiry note, a stock phrase, the series description or one blurb repeated through the series. Plots now drop all of those.                                                                                                                                   | `15-nfo-before-video`                  |
+
+### Found by the 2026-12-14 Codex review
+
+| Finding                                                                                                                                                                                                                                                                                                  | Case                                                      |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| drtv-dl: **Medium.** `-t` recovery ignored a failed `rm` of a cut-short library copy and emptied the work directory anyway, discarding the only complete copy; the truncated one then passed for downloaded. Now a failed compare or remove keeps the work directory and exits 1.                        | `drtv-dl/16-scratch-dir`                                  |
+| drtv-dl: **Medium.** Every non-comment first token of `drtv-series.txt` reached yt-dlp, which takes a non-URL for an option (`--exec` runs commands); the file sits on a share. Only dr.dk URLs are read from it now, and a bare ID's resolution (from the page's answer) is held to the same rule.      | `drtv-dl/08-subscription-file`, `drtv-dl/09-bare-id-urls` |
+| clean-history.py: **High.** The reread under `history_lock` opened and closed a second descriptor, which drops the process's fcntl lock, so a `HIST_FCNTL_LOCK` shell could append before the replace and lose that line. The lock now yields its descriptor and the reread goes through it (`read_fd`). | `history-cleanup/03-lock`                                 |
+
+The two `assert_not_contains … yt-dlp` checks in 08 and 09 do not fail on their
+own when the fix is reverted (08: `read -r url _` only ever passed the first
+token, `--exec`, never its argument; 09: under `-n` a non-URL probe argument
+never reaches yt-dlp). The warning and resolution assertions beside them are
+what catch the revert.
+
+Outside the suite, from the same review and without cases: the `sops-encrypted`
+hook in `flake.nix` (`paths(scalars)` skipped `false`/`null`; now any leaf, a
+complete `ENC[AES256_GCM,…]` envelope and an encrypted `mac`), and
+misterzine-jellyfin-update (`prune` deleted a `--tag` build of an older release;
+`--setup-ssh` added the key before checking `/dev/MiSTer_cmd`).
 
 ## Refuted
 

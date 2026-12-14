@@ -61,3 +61,15 @@ printf '%s\t000\t-\n' "$bare" >>"$CURL_MAP"
 run_drtv -d "$DRTV_LIB" -n "$bare"
 assert_contains "a failed request warns rather than crashing" "$STDERR" \
   "could not resolve $bare"
+
+# --- a canonical link that is not a dr.dk URL -----------------------------------------
+# Whatever resolution yields is handed to yt-dlp, which takes anything that is not a
+# URL for one of its options, and some of those run commands. A page answering with
+# such a "link" is treated as no answer at all.
+drtv_init
+printf '%s\t200\t<html><head><link rel="canonical" href="--exec=touch pwned"/></head></html>\n' \
+  "$bare" >>"$CURL_MAP"
+run_drtv -d "$DRTV_LIB" -n "$bare"
+assert_contains "it is not taken for a resolution" "$STDERR" \
+  "could not resolve $bare to its canonical (slug) form"
+assert_not_contains "and never reaches yt-dlp" "$(stub_log yt-dlp)" "--exec=touch"

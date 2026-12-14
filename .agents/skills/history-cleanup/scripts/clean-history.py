@@ -531,6 +531,21 @@ def read_history(path):
     return open(path, 'rb').read().decode('utf-8', 'surrogateescape')
 
 
+def read_fd(fd):
+    """Read a whole file through a descriptor that is already open.
+
+    The reread under the lock has to go through the locked descriptor: an fcntl
+    lock belongs to the process, and closing *any* descriptor for the file
+    releases it, so a second open() and close() there quietly let a shell
+    append again before the file was replaced.
+    """
+    os.lseek(fd, 0, os.SEEK_SET)
+    chunks = []
+    while chunk := os.read(fd, 1 << 20):
+        chunks.append(chunk)
+    return b''.join(chunks).decode('utf-8', 'surrogateescape')
+
+
 @contextlib.contextmanager
 def history_lock(path, timeout=10.0):
     """Hold the lock zsh takes before it writes the history file.
@@ -538,6 +553,8 @@ def history_lock(path, timeout=10.0):
     With HIST_FCNTL_LOCK that is an fcntl write lock on the file itself;
     without it, zsh's own scheme of creating <file>.LOCK exclusively. Both are
     taken, since which one the user's shells use is a setting of theirs.
+    Yields the locked descriptor: read the file through it (read_fd), never by
+    opening it again, which would drop the fcntl lock when closed.
     """
     lockfile = path + '.LOCK'
     deadline = time.monotonic() + timeout
@@ -554,7 +571,7 @@ def history_lock(path, timeout=10.0):
         fd = os.open(path, os.O_RDWR)
         try:
             fcntl.lockf(fd, fcntl.LOCK_EX)
-            yield
+            yield fd
         finally:
             os.close(fd)
     finally:
@@ -684,8 +701,8 @@ def main():
     # names alone takes seconds - and an output built from the first read lost
     # every one of those appends. Rebuilding from the second read under the
     # lock cannot: no shell honouring it can write in between.
-    with history_lock(path):
-        current = read_history(path)
+    with history_lock(path) as fd:
+        current = read_fd(fd)
         if current != raw:
             print('note     : the history changed while this ran; '
                   'rebuilt from its current contents', file=sys.stderr)

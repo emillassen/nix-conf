@@ -325,7 +325,7 @@ migrate_layout() {
       echo "standardebooks-dl: warning: $rel: could not move to $new" >&2
       stuck=$((stuck + 1))
     fi
-  done < <(find "$dest" -mindepth 3 -maxdepth 3 -type d -print0)
+  done < <(find -H "$dest" -mindepth 3 -maxdepth 3 -type d -print0)
   if [[ "$moved" -gt 0 || "$stuck" -gt 0 ]]; then
     echo "standardebooks-dl: layout: moved $moved book(s) to Last, First/Title" \
       "($stuck left behind)" >&2
@@ -388,7 +388,7 @@ rebuild_index() {
     printf '%s\t%s\n' "$slug" "$rel" >>"$index_file"
     seen["$slug"]=1
     added=$((added + 1))
-  done < <(find "$dest" -type f -name '*.epub' \
+  done < <(find -H "$dest" -type f -name '*.epub' \
     ! -name '*.kepub.epub' ! -name '*.advanced.epub' -print0)
   echo "standardebooks-dl: ledger: recovered $added book(s) from $scanned epub(s) on disk" >&2
   if [[ "$unknown" -gt 0 ]]; then
@@ -419,7 +419,7 @@ trap 'rm -rf "$tmpdir"' EXIT
 # run will, so it recovers the same mapping into scratch: a dry run that called
 # a complete library wholly missing would disagree with the real one by weeks.
 if [[ "$recheck" == 0 && ! -s "$index_file" && -d "$dest" ]] &&
-  [[ -n "$(find "$dest" -type f -name '*.epub' \
+  [[ -n "$(find -H "$dest" -type f -name '*.epub' \
     ! -name '*.kepub.epub' ! -name '*.advanced.epub' -print -quit)" ]]; then
   if [[ "$list_only" == 1 ]]; then
     index_file="$tmpdir/index.tsv"
@@ -450,7 +450,7 @@ if [[ "$recheck" == 1 ]]; then
       warn "${dir#"$dest_prefix"}: no readable cover in ${epub##*/}"
       cover_failed=$((cover_failed + 1))
     fi
-  done < <(find "$dest" -type f -name '*.epub' \
+  done < <(find -H "$dest" -type f -name '*.epub' \
     ! -name '*.kepub.epub' ! -name '*.advanced.epub' -print0)
   echo >&2
   echo "standardebooks-dl: ---- cover backfill ----" >&2

@@ -56,3 +56,16 @@ RUN_CWD=""
 assert_exit "a relative dir with a trailing slash exits 0" 0
 assert_not_contains "and still yields relative ledger paths" "$(cat "$ledger")" "library/"
 assert_eq "and downloads nothing" 1 "$(stub_count curl-urls)"
+
+# --- -d given as a symlink to the library -------------------------------------------
+# GNU find does not descend a starting point that is a symlink unless told to (-H),
+# so the ledger recovery scanned nothing, called a complete library empty, and the
+# sync fetched every book again. drtv-dl already had the same fix.
+rm -f "$ledger" "$STUBLOG/curl-urls.log"
+ln -s "$SE_LIB" "$TMP/lib-link"
+run_sedl -d "$TMP/lib-link"
+assert_exit "exits 0" 0
+assert_contains "the ledger is recovered through the link" "$STDERR" "recovered 2 book(s)"
+assert_contains "and the run finds the library complete" "$STDERR" \
+  "all 2 ebooks are already in the library"
+assert_eq "nothing was re-downloaded" 1 "$(stub_count curl-urls)"

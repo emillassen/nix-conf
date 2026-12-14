@@ -29,7 +29,8 @@ touched.
 
 With no URLs, they are read from a drtv-series.txt in the library root
 (see -d): one series or season URL per line; blank lines, #-comments and
-anything after the URL are ignored. Keep one next to your series and
+anything after the URL are ignored, and so (with a warning) is a line that
+is not a dr.dk URL - unlike the command line, the file passes no options. Keep one next to your series and
 staying current is just:
 
   cd /mnt/series && drtv-dl -n    # list episodes you don't have yet
@@ -256,11 +257,20 @@ if [[ $# -eq 0 ]]; then
     echo "drtv-dl: no URLs given and no $subs to read them from" >&2
     usage 1
   fi
+  # Only dr.dk URLs are taken from the file. On the command line, anything that
+  # is not a URL passes through to yt-dlp as an option, and some of yt-dlp's
+  # options run commands (--exec); the file sits on a share other machines can
+  # write to, so a line there must never become one.
   sub_urls=()
   while read -r url _ || [[ -n "$url" ]]; do
     url="${url%$'\r'}"
-    if [[ -n "$url" && "$url" != \#* ]]; then
+    if [[ -z "$url" || "$url" == \#* ]]; then
+      continue
+    fi
+    if [[ "$url" =~ ^https?://([a-z0-9-]+\.)*dr\.dk/ ]]; then
       sub_urls+=("$url")
+    else
+      echo "drtv-dl: warning: ignoring \"$url\" in $subs: not a dr.dk URL" >&2
     fi
   done <"$subs"
   if [[ ${#sub_urls[@]} -eq 0 ]]; then
@@ -326,6 +336,11 @@ for url in "$@"; do
         resolved=""
     fi
     [[ "$resolved" == /* ]] && resolved="https://www.dr.dk$resolved"
+    # What the page answered becomes an argument to yt-dlp, which takes
+    # anything that is not a URL for an option; only a dr.dk URL is used.
+    if [[ ! "$resolved" =~ ^https?://([a-z0-9-]+\.)*dr\.dk/ ]]; then
+      resolved=""
+    fi
     if [[ -n "$resolved" && "$resolved" != "$url" ]]; then
       echo "drtv-dl: resolved $url -> $resolved" >&2
       url="$resolved"
@@ -418,16 +433,32 @@ if [[ -n "$scratch" ]]; then
     echo "drtv-dl: could not create the work directory $work" >&2
     exit 1
   fi
+  # The work directory is emptied only once every cut-short copy is gone: if
+  # one could not be compared or removed (the share read-only, or gone for a
+  # moment), its complete source here is the only good copy left, and the
+  # truncated one in the library would pass for downloaded from then on. So
+  # the run stops with both left as they are, and the next one tries again.
   if [[ "$check_only" == 0 ]]; then
+    recovery_failed=0
     while IFS= read -r -d '' f; do
       rel="${f#"$work"/}"
       lib_copy="$lib_abs/$rel"
-      if [[ -f "$lib_copy" && "$(stat -c %s -- "$f")" != "$(stat -c %s -- "$lib_copy")" ]]; then
-        if rm -f -- "$lib_copy"; then
+      [[ -f "$lib_copy" ]] || continue
+      if ! src_size="$(stat -c %s -- "$f")" || ! lib_size="$(stat -c %s -- "$lib_copy")"; then
+        recovery_failed=1
+      elif [[ "$src_size" != "$lib_size" ]]; then
+        if rm -f -- "$lib_copy" && [[ ! -e "$lib_copy" ]]; then
           echo "drtv-dl: removed $rel: its move into the library was cut short; downloading it again" >&2
+        else
+          echo "drtv-dl: could not remove $rel, whose move into the library was cut short" >&2
+          recovery_failed=1
         fi
       fi
     done < <(find "$work" -type f -print0)
+    if [[ "$recovery_failed" == 1 ]]; then
+      echo "drtv-dl: left $work as it is, since it holds the only complete copy; fix the library and run again" >&2
+      exit 1
+    fi
     find "$work" -mindepth 1 -delete
   fi
 fi

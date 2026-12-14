@@ -60,6 +60,32 @@ assert_eq "whole this time" "video bytes for 1001" "$(cat "$d/$e1.mp4")"
 assert_not_contains "a finished copy stays" "$(drtv_events)" "extract $ep2"
 assert_eq "the work directory holds no files afterwards" 0 "$(find "$work" -type f | grep -c '' || true)"
 
+# --- a cut-short copy that cannot be removed ---------------------------------------
+# The share refuses the delete (read-only, or gone for a moment). The source in the
+# work directory is then the only complete copy, so it stays, and so does
+# everything else: the run stops rather than leave a truncated video that every
+# later run would take for downloaded.
+mkdir -p "$work/Rolf Rotte/Season 10"
+cp "$d/$e1.mp4" "$work/Rolf Rotte/Season 10/"
+printf 'vid' >"$d/$e1.mp4"
+chmod a-w "$d"
+rm -f "$STUBLOG/ytdlp-events.log"
+run_drtv -d "$DRTV_LIB" -t "$scratch" "$season"
+chmod u+w "$d"
+assert_exit "the run fails" 1
+assert_contains "it says which one it could not remove" "$STDERR" \
+  "could not remove Rolf Rotte/Season 10/$e1.mp4, whose move into the library was cut short"
+assert_contains "and why it stopped" "$STDERR" "holds the only complete copy"
+assert_eq "the complete source is kept" "video bytes for 1001" \
+  "$(cat "$work/Rolf Rotte/Season 10/$e1.mp4")"
+assert_eq "the library copy is as it was" "vid" "$(cat "$d/$e1.mp4")"
+assert_not_contains "nothing is downloaded" "$(drtv_events)" "extract"
+
+# Once the share takes writes again, the next run recovers as usual.
+run_drtv -d "$DRTV_LIB" -t "$scratch" "$season"
+assert_exit "the run after that exits 0" 0
+assert_eq "and the video is whole again" "video bytes for 1001" "$(cat "$d/$e1.mp4")"
+
 # --- without -t ---------------------------------------------------------------------
 run_drtv -d "$DRTV_LIB" "$season"
 assert_not_contains "no --paths without -t" "$(tail -n 1 "$STUBLOG/yt-dlp.log")" "--paths"

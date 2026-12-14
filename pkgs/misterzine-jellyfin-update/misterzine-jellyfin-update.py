@@ -219,16 +219,23 @@ def build(rel):
         pkg.with_name(pkg.name + '.sha256').write_text(sha256(pkg) + '  ' + pkg.name + '\n')
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    prune()
+    prune(keep_pkg=pkg)
     say('Built ' + str(pkg))
     return pkg, ident
 
 
-def prune(keep=2):
-    """Keep the newest two versions' packages and downloads."""
+def prune(keep=2, keep_pkg=None):
+    """Keep the newest two versions' packages and downloads.
+
+    keep_pkg, the package just built, is kept too: a --tag build of an older
+    release is otherwise not among the newest two, and was deleted before it
+    could be installed or reported.
+    """
     pkgs = sorted((CACHE / 'packages').glob('MisterZine-Jellyfin-selfbuilt-*.zip'),
                   key=lambda p: version_key(p.name[len('MisterZine-Jellyfin-selfbuilt-'):-4]))
     for p in pkgs[:-keep]:
+        if keep_pkg is not None and p == keep_pkg:
+            continue
         p.unlink()
         p.with_name(p.name + '.sha256').unlink(missing_ok=True)
     official = sorted((p for p in (CACHE / 'official').glob('*') if TAG.fullmatch('v' + p.name)),
@@ -320,6 +327,12 @@ finally:
 # MiSTer Linux update replaces the whole image, key included.
 ADD_KEY = r'''
 set -e
+# The same check deploy() makes, before anything is changed: a mistyped or
+# reassigned address must not get a passwordless root login written into it.
+if [ ! -e /dev/MiSTer_cmd ]; then
+    echo "This host does not look like a MiSTer (no /dev/MiSTer_cmd); no key was added." >&2
+    exit 1
+fi
 if grep -qE '^[^ ]+ / [^ ]+ ro[, ]' /proc/mounts; then
     mount -o remount,rw /
     trap 'sync; mount -o remount,ro /' EXIT
@@ -418,8 +431,11 @@ def setup_ssh(host, user):
         run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', 'misterzine-jellyfin-update', '-f', KEY])
     key = KEY.with_name(KEY.name + '.pub').read_text().strip()
     say('Adding a login key to the MiSTer. When asked for the password, type its root password (default: 1).')
-    run(['ssh', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=accept-new', '%s@%s' % (user, host),
-         ADD_KEY.replace('{key}', shlex.quote(key))])
+    try:
+        run(['ssh', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=accept-new', '%s@%s' % (user, host),
+             ADD_KEY.replace('{key}', shlex.quote(key))])
+    except subprocess.CalledProcessError:
+        raise SystemExit('Adding the key to %s failed (see above).' % host)
     card = Card(host, user, batch=True)
     try:
         card.open()

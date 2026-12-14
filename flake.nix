@@ -169,11 +169,15 @@
                 excludes = [ "^secrets/.*" ];
               };
 
-              # Every value outside the sops metadata has to be an ENC[...]
-              # string. Grepping for "sops:" passed a file whose values had been
-              # put back in plaintext under its metadata block, or one that only
-              # mentioned "sops:" in a comment. Checks the files pre-commit hands
-              # it (nested ones included), not a glob of its own.
+              # Every value outside the sops metadata has to be a whole
+              # ENC[AES256_GCM,data:...,iv:...,tag:...,type:...] string, and the
+              # metadata has to carry its encrypted mac. Grepping for "sops:"
+              # passed a file whose values had been put back in plaintext under
+              # its metadata block, or one that only mentioned "sops:" in a
+              # comment. Leaves are every path that is not an object or array:
+              # jq's paths(scalars) skips false and null, since a filter that
+              # yields false or null does not select. Checks the files
+              # pre-commit hands it (nested ones included), not a glob of its own.
               sops-encrypted = {
                 enable = true;
                 name = "sops-encrypted";
@@ -185,9 +189,11 @@
                   status=0
                   for file in "$@"; do
                     if ! plain="$(${pkgs.yq-go}/bin/yq -o=json '.' "$file" | ${pkgs.jq}/bin/jq -r '
-                        if type != "object" or (has("sops") | not) then "(no sops metadata)"
-                        else del(.sops) | paths(scalars) as $p | getpath($p)
-                          | select(type != "string" or (startswith("ENC[") | not))
+                        def enc: type == "string" and test("^ENC\\[AES256_GCM,data:[A-Za-z0-9+/=]*,iv:[A-Za-z0-9+/=]+,tag:[A-Za-z0-9+/=]+,type:[a-z]+\\]$");
+                        if type != "object" or ((.sops | type) != "object") or ((.sops.mac | enc) | not)
+                        then "(no sops metadata)"
+                        else del(.sops) | paths(type != "object" and type != "array") as $p | getpath($p)
+                          | select(enc | not)
                           | $p | map(tostring) | join(".") end')"; then
                       echo "ERROR: $file could not be read as YAML"
                       status=1

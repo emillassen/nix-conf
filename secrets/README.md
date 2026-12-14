@@ -26,7 +26,7 @@ For a fresh install, `scripts/pre-install-secrets.sh` gets the key from Bitwarde
 
 ```bash
 ./scripts/pre-install-secrets.sh fetch
-sudo nix --experimental-features "nix-command flakes" run github:nix-community/disko -- --mode disko /tmp/nix-conf/nixos/disks.nix
+sudo nix --experimental-features "nix-command flakes" run --inputs-from /tmp/nix-conf disko -- --mode disko /tmp/nix-conf/nixos/disks.nix
 sudo ./scripts/pre-install-secrets.sh install
 ```
 
@@ -71,13 +71,7 @@ sops -d smb.yaml
 
 ### Adding New Secret Files
 
-1. **Create the new secret file:**
-
-   ```bash
-   echo "new_secret: your_value_here" > secrets/new-service.yaml
-   ```
-
-2. **Add creation rule to `.sops.yaml`:**
+1. **Add a creation rule to `.sops.yaml`:**
 
    ```yaml
    - path_regex: new-service\.yaml$
@@ -86,13 +80,15 @@ sops -d smb.yaml
            - *emil
    ```
 
-3. **Encrypt the file:**
+2. **Create the file encrypted from the start:**
 
    ```bash
-   sops -e -i secrets/new-service.yaml
+   sops edit secrets/new-service.yaml
    ```
 
-4. **Add to sops configuration (`nixos/common/sops.nix`):**
+   sops opens an editor on a new document and writes it out encrypted, so the value never sits in the repo in plaintext or lands in shell history, as an `echo "...: value" >` would.
+
+3. **Add to sops configuration (`nixos/common/sops.nix`):**
 
    ```nix
    sops.secrets.new_secret = {

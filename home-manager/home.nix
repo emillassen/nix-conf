@@ -97,6 +97,11 @@
       # under ~/.local/share/icons would shadow it.
       papirus-icon-theme
       pciutils # PCI utilities (lspci, etc.)
+      # The git hooks `nix develop` installs call prek by a store path nothing
+      # keeps alive, so the first garbage collection after it broke every
+      # commit and push ("exec: prek: not found"). They fall back to prek on
+      # PATH, and this is that fallback.
+      prek
       pupdate # Pupdate tool
       # uv's own downloaded CPython is a generic-linux build that NixOS cannot
       # exec (stub-ld). uvx runs with --python-preference system, so a real

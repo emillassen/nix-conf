@@ -64,13 +64,13 @@ in
 
 stdenv.mkDerivation {
   pname = "devilutionx";
-  version = "unstable-2026-12-10-080011e";
+  version = "unstable-2026-12-20-9c2c938";
 
   src = fetchFromGitHub {
     owner = "diasurgical";
     repo = "devilutionX";
-    rev = "080011e4c8ae82d07c943fa92561e26d920cae28";
-    hash = "sha256-STFM1StDV14SP1/svPwdDgyMHS6PYm7UKoX3xHn0ECA=";
+    rev = "9c2c9388771be059df9e2ffd4c8fae636cd26199";
+    hash = "sha256-6ZaqAjcV4pZ3kfC5OmtiQj5862JE9zewqLf9d6OcZW8=";
   };
 
   postPatch = ''

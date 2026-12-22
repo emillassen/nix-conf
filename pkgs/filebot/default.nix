@@ -14,8 +14,8 @@
 }:
 
 let
-  version = "5.3.0";
-  hash = "sha256-Yz15ipF2BwUbT2G+N7WtkjRXBQcIx+fuqZwJlXWDtXU=";
+  version = "5.3.1";
+  hash = "sha256-bhN2oLTyBb/1ZRlM6RMRg7jA+wJ5689s/5xxTyKCAIM=";
 
   # One arch-independent archive: lib/Linux-x86_64 and lib/Linux-aarch64 both.
   src = fetchurl {

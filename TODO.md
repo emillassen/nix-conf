@@ -13,3 +13,10 @@ Move SSH, logins, sudo and disk unlock to FIDO2 on two YubiKeys, keep OpenPGP fo
 - [ ] **5. PAM.** pam_u2f per service (sudo, polkit-1, kde), never globally and never on `login`; keep a root shell open while switching. Test each service with each key, using no finger or password and `sudo -k` before each sudo, then the password alone.
 - [ ] **6. LUKS.** `systemd-cryptenroll --fido2-device=auto` for each key, keep the passphrase slot; `fido2-device=auto` and `token-timeout=10s` in `crypttabExtraOpts` (`boot.loader.systemd-boot.editor = false` is already set, independently of this phase). Cold-boot with key A, key B and no key; a key's boot counts only if it was unlocked by PIN and touch, not by the passphrase.
 - [ ] **7. Steady state.** Bring key B up to date quarterly; before the subkeys expire on 2027-06-29, renew or move signing to SSH (import the current public key onto the backup first, since the backup's signatures predate the last expiry change, and let `51A784B007FBE987` lapse instead of extending it); add YubiKey age recipients once they are tested end to end with sops (age-plugin-yubikey 0.6.0 is in the pinned nixpkgs since December 2026).
+
+## Temporary workarounds
+
+Evaluation warns when one of these may be ready to go, except for a `mupdf` fix made outside `mupdf` itself (such as an older libclang), so try `kcc` now and then as well.
+
+- [ ] **`proton-vpn`.** Drop the override and its warning in `overlays/default.nix` once [nixpkgs#607213](https://github.com/NixOS/nixpkgs/pull/607213) is in the pinned nixpkgs.
+- [ ] **`kcc`.** Go from `stable.kcc` back to `kcc` in `home-manager/home.nix`, and drop the warning there, once `nix build --no-link .#nixosConfigurations.fw13.pkgs.kcc` succeeds.

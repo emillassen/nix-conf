@@ -2,6 +2,7 @@
 # Use this to configure your home environment (it replaces ~/.config/nixpkgs/home.nix)
 {
   inputs,
+  lib,
   pkgs,
   ...
 }:
@@ -42,6 +43,21 @@
     enableNixpkgsReleaseCheck = false;
   };
 
+  # Whether mupdf builds again cannot be seen from evaluation, only that it or
+  # kcc changed since stable.kcc (below) was put in. If the build still fails,
+  # update the versions and patch count here.
+  warnings =
+    lib.optional
+      (
+        pkgs.kcc.version != "9.6.2"
+        || pkgs.mupdf.version != "1.28.5"
+        || builtins.length pkgs.mupdf.patches != 3
+      )
+      ''
+        kcc or mupdf changed in nixpkgs, so stable.kcc in home-manager/home.nix may no longer be needed. Try:
+          nix build --no-link .#nixosConfigurations.fw13.pkgs.kcc
+      '';
+
   home.packages =
     with pkgs;
     [
@@ -77,7 +93,11 @@
       inkscape # Vector graphics editor
       iperf # Network performance testing tool
       iw # Wireless configuration utility
-      kcc # Kindle Comic Converter
+      # kcc from the stable channel: same 9.6.2, but unstable's pulls in a mupdf
+      # 1.28.5 whose C++ binding generator fails with libclang 23 (the default
+      # since December 2026). Back to plain kcc once that builds on unstable
+      # again; `warnings` below says when it is worth a try.
+      stable.kcc # Kindle Comic Converter
       krita # Digital painting application
       #lgogdownloader # GOG.com game downloader
       libation

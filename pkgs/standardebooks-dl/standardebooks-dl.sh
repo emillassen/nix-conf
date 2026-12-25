@@ -737,8 +737,18 @@ quota_wait() {
 # after a few tries and marking good books failed. Nothing can stay blocked
 # longer than the six-hour window, so outlasting it is the escape hatch: a 429
 # still coming back after that long is something other than the rate limit.
+#
+# A 200 is not necessarily the file. Logged-out visitors get a donation page
+# ("Your Download Has Started!") at the download URL, whose meta refresh leads
+# to the same URL with a short-lived download-token, and that is what serves the
+# book. Only the token is taken from the page and the URL is rebuilt from ours:
+# following links off their pages is how one ends up in the honeypot. The page
+# passes the rate check but is not recorded as a download, so it costs no quota,
+# and a page that leads nowhere is a plain failure (1) rather than a broken
+# transfer (3). It is asked for again a couple of times because a token can
+# expire while a 429 or a 5xx is being waited out.
 fetch_url() {
-  local url="$1" out="$2" code backoff=60 blocked=0 down=0 crc
+  local url="$1" out="$2" code backoff=60 blocked=0 down=0 crc pages=0 token
   while :; do
     crc=0
     code="$(curl -s -o "$out" -w '%{http_code}' \
@@ -753,7 +763,18 @@ fetch_url() {
       return 1
     fi
     case "$code" in
-      200) return 0 ;;
+      200)
+        # Without the check a page would be filed as the azw3 or kepub it was
+        # served in place of, and look downloaded to every later run.
+        head -c 1024 -- "$out" | grep -aqi '<html' || return 0
+        token="$(grep -aoP -m1 'http-equiv="refresh"[^>]*[?&;]download-token=\K[0-9A-Za-z._-]+' "$out")" || token=""
+        if [[ -z "$token" || "$pages" -ge 3 ]]; then
+          warn "the site answered with a web page instead of ${url%%\?*}"
+          return 1
+        fi
+        pages=$((pages + 1))
+        url="${url%%\?*}?download-token=$token"
+        ;;
       404) return 2 ;;
       429)
         if [[ "$blocked" -ge $((LONG_WINDOW + 1800)) ]]; then

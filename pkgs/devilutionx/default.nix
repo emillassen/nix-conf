@@ -46,8 +46,8 @@ let
   };
 
   mpqfs = fetchzip {
-    url = "https://github.com/diasurgical/mpqfs/archive/1dc2407a9cd97eb7aaf8a0c184c70436871b7e5a.tar.gz";
-    hash = "sha256-xAVMWnNHusSe2e2kLSyKr0lR6iE6+zNP6a/vnGKhR8Y=";
+    url = "https://github.com/diasurgical/mpqfs/archive/60477178e12f42367093bed987430a71e780319a.tar.gz";
+    hash = "sha256-NYwQk7kHXDmGJ0keZbZdu6+UhhBcfWratCsOIHnbJSs=";
   };
 
   sheenbidi = fetchzip {
@@ -64,13 +64,13 @@ in
 
 stdenv.mkDerivation {
   pname = "devilutionx";
-  version = "unstable-2026-12-20-9c2c938";
+  version = "unstable-2026-12-10-7215ce7";
 
   src = fetchFromGitHub {
     owner = "diasurgical";
     repo = "devilutionX";
-    rev = "9c2c9388771be059df9e2ffd4c8fae636cd26199";
-    hash = "sha256-6ZaqAjcV4pZ3kfC5OmtiQj5862JE9zewqLf9d6OcZW8=";
+    rev = "7215ce74272650e14a5250b7ab42360d8629c010";
+    hash = "sha256-FRRpj4ncIhBTss7xjY2AOsi31Nz3wpnx9fpM92vqLWU=";
   };
 
   postPatch = ''

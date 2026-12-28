@@ -4,21 +4,21 @@
 # mistake — and a silent one: the run succeeds, and only the seasons you never
 # see are missing. check_single_season asks DR's page API how many seasons the
 # show has and says so, and until now nothing exercised it, because it needs a
-# production-cdn.dr-massive.com entry in the curl map that no case had.
+# api.drtv-platform.dr.dk entry in the curl map that no case had.
 . "${TESTS_DIR:?}/lib/harness.sh"
 . "$TESTS_DIR/lib/drtv.sh"
 test_init "drtv-dl: warning that a season URL is only one season"
 
-api='https://production-cdn.dr-massive.com/api/page?*path=/saeson/rolf-rotte_s10_7191'
+api='https://api.drtv-platform.dr.dk/api/page?*path=/saeson/rolf-rotte_s10_7191'
 serie="https://www.dr.dk/drtv/serie/rolf-rotte_7190"
 season="https://www.dr.dk/drtv/saeson/rolf-rotte_s10_7191"
 ep="https://www.dr.dk/drtv/episode/rolf-rotte_ep1_1001"
 
 # The shape of DR's answer, cut down to the four fields the jq program reads.
-many_seasons='{"entries":[{"item":{"seasonNumber":10,"show":{"title":"Rolf Rotte",
-  "path":"/serie/rolf-rotte_7190","seasons":{"items":[{"id":1},{"id":2},{"id":3}]}}}}]}'
-one_season='{"entries":[{"item":{"seasonNumber":1,"show":{"title":"Rolf Rotte",
-  "path":"/serie/rolf-rotte_7190","seasons":{"items":[{"id":1}]}}}}]}'
+many_seasons='{"item":{"seasonNumber":10,"show":{"title":"Rolf Rotte",
+  "path":"/serie/rolf-rotte_7190","seasons":{"items":[{"id":1},{"id":2},{"id":3}]}}}}'
+one_season='{"item":{"seasonNumber":1,"show":{"title":"Rolf Rotte",
+  "path":"/serie/rolf-rotte_7190","seasons":{"items":[{"id":1}]}}}}'
 
 setup() {
   drtv_init
@@ -37,7 +37,7 @@ assert_contains "it names the season and the show" "$STDERR" \
   "$season is only season 10 of \"Rolf Rotte\", which has 3 seasons"
 assert_contains "and gives the series URL that gets all of them" "$STDERR" \
   "use https://www.dr.dk/drtv/serie/rolf-rotte_7190 to get every season"
-assert_eq "one API request, not one per episode" 1 "$(stub_count curl-urls 'production-cdn')"
+assert_eq "one API request, not one per episode" 1 "$(stub_count curl-urls 'api.drtv-platform')"
 
 # The trailing-slash spelling is the same subscription; the API path is built by
 # stripping the site prefix off the URL, so a trailing slash would otherwise be
@@ -61,7 +61,7 @@ drtv_child "$serie" "$season"
 drtv_meta "$serie" '{"series":"Rolf Rotte"}'
 run_drtv -d "$DRTV_LIB" -n "$serie"
 assert_exit "exits 0" 0
-assert_eq "a series URL costs no API request" 0 "$(stub_count curl-urls 'production-cdn')"
+assert_eq "a series URL costs no API request" 0 "$(stub_count curl-urls 'api.drtv-platform')"
 assert_not_contains "and no warning" "$STDERR" "is only season"
 
 # --- DR's API unreachable ----------------------------------------------------

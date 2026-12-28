@@ -293,12 +293,12 @@ warn() {
 # DRTV's site puts the *season* URL in the address bar while you browse a
 # show, so it is easy to subscribe to one season thinking it is the whole
 # series. Warn when a season URL names a show that has more seasons.
-season_api='https://production-cdn.dr-massive.com/api/page?device=web_browser&item_detail_expand=all&lang=da&max_list_prefetch=3&path='
+season_api='https://api.drtv-platform.dr.dk/api/page?device=web_browser&item_detail_expand=all&lang=da&max_list_prefetch=3&path='
 check_single_season() {
   local url="$1" path msg
   path="${url#*://*/drtv}"
   msg="$(curl -fsSL -m 10 "$season_api${path%/}" 2>/dev/null | jq -r --arg url "$url" '
-    .entries[0].item as $item
+    .item as $item
     | ($item.show.seasons.items | length) as $n
     | if $n > 1 then
         "\($url) is only season \($item.seasonNumber) of \"\($item.show.title)\", which has \($n) seasons;"
@@ -341,7 +341,9 @@ for url in "$@"; do
     if [[ ! "$resolved" =~ ^https?://([a-z0-9-]+\.)*dr\.dk/ ]]; then
       resolved=""
     fi
-    if [[ -n "$resolved" && "$resolved" != "$url" ]]; then
+    if [[ -n "$resolved" && "${resolved%/}" == "${url%/}" ]]; then
+      : # newer shows and seasons have no slug: the page names this URL its own
+    elif [[ -n "$resolved" ]]; then
       echo "drtv-dl: resolved $url -> $resolved" >&2
       url="$resolved"
     else
@@ -349,7 +351,7 @@ for url in "$@"; do
         "yt-dlp may not recognise it - use the URL from your browser's address bar"
     fi
   fi
-  if [[ "$url" =~ ^https?://(www\.)?dr\.dk/drtv/(serie|saeson)/[^/]+_[0-9]+/?$ ]]; then
+  if [[ "$url" =~ ^https?://(www\.)?dr\.dk/drtv/(serie|saeson)/[^/]+/?$ ]]; then
     playlist_urls+=("$url")
     if [[ "$recheck" == 1 ]]; then
       probe_args+=("$url")
@@ -377,7 +379,7 @@ if [[ "$links_only" == 1 ]]; then
   # original URL so yt-dlp still gets a chance to report what's wrong with it.
   links_args=()
   for url in "${args[@]}"; do
-    if [[ "$url" =~ ^https?://(www\.)?dr\.dk/drtv/serie/[^/]+_[0-9]+/?$ ]]; then
+    if [[ "$url" =~ ^https?://(www\.)?dr\.dk/drtv/serie/[^/]+/?$ ]]; then
       expanded=()
       while IFS= read -r line; do
         [[ "$line" == http* ]] && expanded+=("$line")

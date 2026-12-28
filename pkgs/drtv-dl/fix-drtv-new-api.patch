@@ -8,41 +8,47 @@ this patch then):
 - read playlists from the new API. From coolepicgaymer's change to it.
 - accept season and series URLs without a slug_ID, which new ones have
   (/saeson/3948630631000).
-- without a terminal, fail with "DR login required" instead of waiting for a
-  code nobody sees; save each new refresh token before it can be lost; and
-  renew the account token (12 hours) during a long run.
+- where the code can't be shown (no terminal), fail with "DR login required"
+  instead of waiting for a code nobody sees;
+- renew the account token (12 hours) during a long run, under a lock, and save
+  each new refresh token at once: each works only once.
 
 yt-dlp's wheel has lazy_extractors.py, a copy of the URL patterns made before
 this patch: delete it after patching, or the new URLs stay unsupported.
 
 --- a/yt_dlp/extractor/drtv.py
 +++ b/yt_dlp/extractor/drtv.py
-@@ -1,6 +1,7 @@
+@@ -1,20 +1,24 @@
++import contextlib
  import json
++import os
  import re
 -import uuid
-+import sys
 +import time
- 
+
  from .common import InfoExtractor
  from ..utils import (
-@@ -11,10 +12,11 @@
+     ExtractorError,
+     int_or_none,
++    locked_file,
+     mimetype2ext,
+     parse_iso8601,
      try_call,
      update_url_query,
      url_or_none,
 +    urlencode_postdata,
  )
  from ..utils.traversal import require, traverse_obj
- 
+
 -SERIES_API = 'https://production-cdn.dr-massive.com/api/page?device=web_browser&item_detail_expand=all&lang=da&max_list_prefetch=3&path=%s'
 +SERIES_API = 'https://api.drtv-platform.dr.dk/api/page?device=web_browser&item_detail_expand=all&lang=da&max_list_prefetch=3&path=%s'
- 
- 
+
+
  class DRTVIE(InfoExtractor):
-@@ -136,32 +138,103 @@
+@@ -136,32 +140,119 @@
          'CombinedLanguageSubtitles': 'da_combined',
      }
- 
+
 +    _NETRC_MACHINE = 'drtv'
 +    _API_BASE = 'https://api.drtv-platform.dr.dk/api'
 +    _OIDC_BASE = 'https://login.dr.dk/oidc'
@@ -50,7 +56,7 @@ this patch: delete it after patching, or the new URLs stay unsupported.
      _TOKEN = None
 +    _EXPIRES = 0
 +    _LOGIN_ERROR = None
- 
+
 -    def _real_initialize(self):
 -        if self._TOKEN:
 +    def _oidc_token(self, data, note):
@@ -60,11 +66,14 @@ this patch: delete it after patching, or the new URLs stay unsupported.
 +            data=urlencode_postdata({**data, 'client_id': self._CLIENT_ID}))
 +
 +    def _device_login(self):
-+        # Unattended, nobody would see the code: fail at once, and only ask once per run
-+        if not sys.stdin.isatty():
++        # The code goes straight to the terminal, as drtv-dl pipes or drops this output.
++        # Without one (a timer) nobody would see it: fail at once, and for every video
++        try:
++            tty = open('/dev/tty', 'w')  # noqa: SIM115
++        except OSError:
 +            DRTVIE._LOGIN_ERROR = (
-+                'DR login required: run yt-dlp --simulate on any DRTV episode in a terminal, '
-+                'with the same cache directory, and approve the code it shows')
++                'DR login required: run "drtv-dl -n" on any DRTV episode URL in a terminal '
++                'and approve the code it shows')
 +            raise ExtractorError(DRTVIE._LOGIN_ERROR, expected=True)
 +        device = self._download_json(
 +            f'{self._OIDC_BASE}/device/authorize', None, 'Requesting login code',
@@ -72,9 +81,10 @@ this patch: delete it after patching, or the new URLs stay unsupported.
 +                'client_id': self._CLIENT_ID,
 +                'scope': 'openid profile tracking roles offline_access',
 +            }))
-+        self.to_screen(
-+            f'To log in, open {device["verification_uri_complete"]} in a browser '
-+            f'and confirm the code {device["user_code"]}. Waiting for approval...')
++        with tty:
++            tty.write(
++                f'To log in to DR, open {device["verification_uri_complete"]} in a browser '
++                f'and confirm the code {device["user_code"]}. Waiting for approval...\n')
 +
 +        interval = int_or_none(device.get('interval')) or 5
 +        deadline = time.time() + (int_or_none(device.get('expires_in')) or 600)
@@ -106,7 +116,7 @@ this patch: delete it after patching, or the new URLs stay unsupported.
              return
 +        if self._LOGIN_ERROR:
 +            raise ExtractorError(self._LOGIN_ERROR, expected=True)
- 
+
 -        token_response = self._download_json(
 -            'https://isl.dr-massive.com/api/authorization/anonymous-sso', None,
 -            note='Downloading anonymous token', headers={
@@ -125,6 +135,18 @@ this patch: delete it after patching, or the new URLs stay unsupported.
 -            token_response, (lambda _, x: x['type'] == 'UserAccount', 'value', {str}), get_all=False)
 -        if not self._TOKEN:
 -            raise ExtractorError('Unable to get anonymous token')
++        with self._token_lock():
++            self._renew_token()
++
++    def _token_lock(self):
++        # A refresh token works once: two yt-dlps renewing together would lose the login
++        if not self.cache.enabled:
++            return contextlib.nullcontext()
++        lock = self.cache._get_cache_fn(self._NETRC_MACHINE, 'tokens', 'lock')
++        os.makedirs(os.path.dirname(lock), exist_ok=True)
++        return locked_file(lock, 'w')
++
++    def _renew_token(self):
 +        cached = self.cache.load(self._NETRC_MACHINE, 'tokens', default={})
 +        expires = parse_iso8601(cached.get('expires')) or 0
 +        if cached.get('token') and expires > time.time() + 300:
@@ -157,13 +179,13 @@ this patch: delete it after patching, or the new URLs stay unsupported.
 +        DRTVIE._TOKEN = account['Token']
 +        DRTVIE._EXPIRES = parse_iso8601(account.get('Expires')) or time.time() + 3600
 +        self._store_tokens(refresh_token, account['Token'], account.get('Expires'))
- 
+
      def _real_extract(self, url):
 +        self._ensure_token()
          url_slug = self._match_id(url)
          webpage = self._download_webpage(url, url_slug)
- 
-@@ -169,33 +242,28 @@
+
+@@ -169,33 +260,28 @@
              r'window\.__data\s*=', webpage, 'data', url_slug, fatal=False) or {}
          item = traverse_obj(
              json_data, ('cache', 'page', ..., (None, ('entries', 0)), 'item', {dict}), get_all=False)
@@ -191,7 +213,7 @@ this patch: delete it after patching, or the new URLs stay unsupported.
 +                    'path': f'/{"program" if "/program/" in url else "episode"}/{url_slug}',
 +                }), (('item', ('entries', 0, 'item')), {dict}, any, {require('item data')}))
 +        item_id = item['id']
- 
+
          video_id = try_call(lambda: item['customId'].rsplit(':', 1)[-1]) or item_id
          stream_data = self._download_json(
 -            f'https://production.dr-massive.com/api/account/items/{item_id}/videos', video_id,
@@ -206,19 +228,19 @@ this patch: delete it after patching, or the new URLs stay unsupported.
 -                'sub': 'Anonymous',
 +                'sub': 'Registered',
              }, headers={'authorization': f'Bearer {self._TOKEN}'})
- 
+
          formats = []
-@@ -226,7 +294,7 @@
+@@ -226,7 +312,7 @@
                      'ext': mimetype2ext(sub_track.get('format')) or 'vtt',
                  })
- 
+
 -        if not formats and traverse_obj(item, ('season', 'customFields', 'IsGeoRestricted')):
 +        if not formats and traverse_obj(item, ((None, 'season'), 'customFields', 'IsGeoRestricted', {bool}, any)):
              self.raise_geo_restricted(countries=self._GEO_COUNTRIES)
- 
+
          return {
-@@ -308,7 +376,7 @@
- 
+@@ -308,7 +394,7 @@
+
  class DRTVSeasonIE(InfoExtractor):
      IE_NAME = 'drtv:season'
 -    _VALID_URL = r'https?://(?:www\.)?(?:dr\.dk|dr-massive\.com)/drtv/saeson/(?P<display_id>[\w-]+)_(?P<id>\d+)'
@@ -226,16 +248,16 @@ this patch: delete it after patching, or the new URLs stay unsupported.
      _GEO_COUNTRIES = ['DK']
      _TESTS = [{
          'url': 'https://www.dr.dk/drtv/saeson/frank-and-kastaniegaarden_9008',
-@@ -336,7 +404,7 @@
- 
+@@ -336,7 +422,7 @@
+
      def _real_extract(self, url):
          display_id, season_id = self._match_valid_url(url).group('display_id', 'id')
 -        data = self._download_json(SERIES_API % f'/saeson/{display_id}_{season_id}', display_id)
 +        data = self._download_json(SERIES_API % (f'/saeson/{display_id}_{season_id}' if display_id else f'/saeson/{season_id}'), display_id or season_id)
- 
+
          entries = [{
              '_type': 'url',
-@@ -346,26 +414,26 @@
+@@ -346,26 +432,26 @@
              'alt_title': episode.get('contextualTitle'),
              'episode': episode.get('episodeName'),
              'description': episode.get('shortDescription'),
@@ -246,7 +268,7 @@ this patch: delete it after patching, or the new URLs stay unsupported.
              'episode_number': episode.get('episodeNumber'),
 -        } for episode in traverse_obj(data, ('entries', 0, 'item', 'episodes', 'items'))]
 +        } for episode in traverse_obj(data, ('item', 'episodes', 'items'))]
- 
+
          return {
              '_type': 'playlist',
              'id': season_id,
@@ -261,8 +283,8 @@ this patch: delete it after patching, or the new URLs stay unsupported.
 -            'season_number': traverse_obj(data, ('entries', 0, 'item', 'seasonNumber')),
 +            'season_number': traverse_obj(data, ('item', 'seasonNumber')),
          }
- 
- 
+
+
  class DRTVSeriesIE(InfoExtractor):
      IE_NAME = 'drtv:series'
 -    _VALID_URL = r'https?://(?:www\.)?(?:dr\.dk|dr-massive\.com)/drtv/serie/(?P<display_id>[\w-]+)_(?P<id>\d+)'
@@ -270,16 +292,16 @@ this patch: delete it after patching, or the new URLs stay unsupported.
      _GEO_COUNTRIES = ['DK']
      _TESTS = [{
          'url': 'https://www.dr.dk/drtv/serie/frank-and-kastaniegaarden_6954',
-@@ -381,7 +449,7 @@
- 
+@@ -381,7 +467,7 @@
+
      def _real_extract(self, url):
          display_id, series_id = self._match_valid_url(url).group('display_id', 'id')
 -        data = self._download_json(SERIES_API % f'/serie/{display_id}_{series_id}', display_id)
 +        data = self._download_json(SERIES_API % (f'/serie/{display_id}_{series_id}' if display_id else f'/serie/{series_id}'), display_id or series_id)
- 
+
          entries = [{
              '_type': 'url',
-@@ -389,16 +457,16 @@
+@@ -389,16 +475,16 @@
              'ie_key': DRTVSeasonIE.ie_key(),
              'title': season.get('title'),
              'alt_title': season.get('contextualTitle'),
@@ -289,7 +311,7 @@ this patch: delete it after patching, or the new URLs stay unsupported.
 +            'series': traverse_obj(data, ('item', 'title')),
 +            'season_number': traverse_obj(data, ('item', 'seasonNumber')),
 +        } for season in traverse_obj(data, ('item', 'show', 'seasons', 'items'))]
- 
+
          return {
              '_type': 'playlist',
              'id': series_id,

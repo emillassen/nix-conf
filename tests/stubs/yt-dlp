@@ -344,7 +344,7 @@ for v in ${LEAVES[@]+"${LEAVES[@]}"}; do
     continue
   fi
   if [[ "$(has_video "$v")" != true ]]; then
-    printf 'ERROR: [DRTV] %s: Video unavailable\n' "$v" >&2
+    printf 'ERROR: [DRTV] %s: %s\n' "$v" "${YTDLP_VIDEO_ERROR:-Video unavailable}" >&2
     status=1
     continue
   fi

@@ -16,10 +16,8 @@ gets it appended. Only ResizeImage URLs are touched. Applies on top of
 fix-drtv-season-metadata.patch.
 --- a/yt_dlp/extractor/drtv.py
 +++ b/yt_dlp/extractor/drtv.py
-@@ -19,10 +19,21 @@
- SERIES_API = 'https://api.drtv-platform.dr.dk/api/page?device=web_browser&item_detail_expand=all&lang=da&max_list_prefetch=3&path=%s'
- 
- 
+@@ -23,2 +23,13 @@
+
 +def _drtv_jpeg(url):
 +    # DR's image service answers in the source image's own format unless told
 +    # otherwise, and for some shows that is PNG. The URLs have no extension,
@@ -32,10 +30,8 @@ fix-drtv-season-metadata.patch.
 +
 +
  def _drtv_thumbnails(images, preferred='poster'):
-     if not isinstance(images, dict):
+@@ -26,3 +37,3 @@
          return None
 -    return [{'id': k, 'url': v, 'preference': 1 if k == preferred else -1}
 +    return [{'id': k, 'url': _drtv_jpeg(v), 'preference': 1 if k == preferred else -1}
              for k, v in images.items() if url_or_none(v)] or None
- 
- 

@@ -678,10 +678,13 @@ if [[ "$check_only" == 1 && "$probe_has_url" == 1 ]]; then
       printf '%s\n' "${rel//\/\//\/}"
     fi
   done < <(yt-dlp --ignore-errors --skip-download --no-write-info-json \
-    "${meta_args[@]}" --output "$outtmpl" --print filename "${probe_args[@]}" 2>/dev/null || true)
+    "${meta_args[@]}" --output "$outtmpl" --print filename "${probe_args[@]}" 2>"$tmpdir/probe-errors" || true)
   # DR takes films down again; a URL that answers nothing would otherwise be
   # missing from the list without a word, which reads as "you have it already"
-  if [[ "$probed" -lt "$probe_url_count" ]]; then
+  if grep -q 'DR login required' "$tmpdir/probe-errors"; then
+    warn "$(grep -om 1 'DR login required.*' "$tmpdir/probe-errors")"
+    scan_failed=1 # the films are not in the list
+  elif [[ "$probed" -lt "$probe_url_count" ]]; then
     warn "$((probe_url_count - probed)) of $probe_url_count film/episode URLs could not be checked" \
       "- gone from DR, or a URL that no longer resolves"
   fi

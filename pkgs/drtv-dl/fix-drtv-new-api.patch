@@ -45,7 +45,7 @@ this patch: delete it after patching, or the new URLs stay unsupported.
 
 
  class DRTVIE(InfoExtractor):
-@@ -136,32 +140,119 @@
+@@ -136,32 +140,125 @@
          'CombinedLanguageSubtitles': 'da_combined',
      }
 
@@ -101,7 +101,8 @@ this patch: delete it after patching, or the new URLs stay unsupported.
 +                interval += 5
 +            elif error not in ('authorization_pending', 'invalid_grant'):
 +                raise ExtractorError(f'Login failed: {error}', expected=True)
-+        raise ExtractorError('The login code expired before it was approved', expected=True)
++        DRTVIE._LOGIN_ERROR = 'DR login required: the code expired before it was approved'
++        raise ExtractorError(DRTVIE._LOGIN_ERROR, expected=True)
 +
 +    def _store_tokens(self, refresh_token, token=None, expires=None):
 +        self.cache.store(self._NETRC_MACHINE, 'tokens', {
@@ -135,8 +136,19 @@ this patch: delete it after patching, or the new URLs stay unsupported.
 -            token_response, (lambda _, x: x['type'] == 'UserAccount', 'value', {str}), get_all=False)
 -        if not self._TOKEN:
 -            raise ExtractorError('Unable to get anonymous token')
++        if self._load_token():
++            return
 +        with self._token_lock():
-+            self._renew_token()
++            if not self._load_token():  # another yt-dlp may have renewed it meanwhile
++                self._renew_token()
++
++    def _load_token(self):
++        cached = self.cache.load(self._NETRC_MACHINE, 'tokens', default={})
++        expires = parse_iso8601(cached.get('expires')) or 0
++        if not cached.get('token') or expires <= time.time() + 300:
++            return False
++        DRTVIE._TOKEN, DRTVIE._EXPIRES = cached['token'], expires
++        return True
 +
 +    def _token_lock(self):
 +        # A refresh token works once: two yt-dlps renewing together would lose the login
@@ -147,14 +159,8 @@ this patch: delete it after patching, or the new URLs stay unsupported.
 +        return locked_file(lock, 'w')
 +
 +    def _renew_token(self):
-+        cached = self.cache.load(self._NETRC_MACHINE, 'tokens', default={})
-+        expires = parse_iso8601(cached.get('expires')) or 0
-+        if cached.get('token') and expires > time.time() + 300:
-+            DRTVIE._TOKEN, DRTVIE._EXPIRES = cached['token'], expires
-+            return
-+
 +        oidc = {}
-+        refresh_token = cached.get('refresh_token')
++        refresh_token = self.cache.load(self._NETRC_MACHINE, 'tokens', default={}).get('refresh_token')
 +        if refresh_token:
 +            oidc = self._oidc_token({
 +                'grant_type': 'refresh_token',
@@ -185,7 +191,7 @@ this patch: delete it after patching, or the new URLs stay unsupported.
          url_slug = self._match_id(url)
          webpage = self._download_webpage(url, url_slug)
 
-@@ -169,33 +260,28 @@
+@@ -169,33 +266,28 @@
              r'window\.__data\s*=', webpage, 'data', url_slug, fatal=False) or {}
          item = traverse_obj(
              json_data, ('cache', 'page', ..., (None, ('entries', 0)), 'item', {dict}), get_all=False)
@@ -230,7 +236,7 @@ this patch: delete it after patching, or the new URLs stay unsupported.
              }, headers={'authorization': f'Bearer {self._TOKEN}'})
 
          formats = []
-@@ -226,7 +312,7 @@
+@@ -226,7 +318,7 @@
                      'ext': mimetype2ext(sub_track.get('format')) or 'vtt',
                  })
 
@@ -239,7 +245,7 @@ this patch: delete it after patching, or the new URLs stay unsupported.
              self.raise_geo_restricted(countries=self._GEO_COUNTRIES)
 
          return {
-@@ -308,7 +394,7 @@
+@@ -308,7 +400,7 @@
 
  class DRTVSeasonIE(InfoExtractor):
      IE_NAME = 'drtv:season'
@@ -248,7 +254,7 @@ this patch: delete it after patching, or the new URLs stay unsupported.
      _GEO_COUNTRIES = ['DK']
      _TESTS = [{
          'url': 'https://www.dr.dk/drtv/saeson/frank-and-kastaniegaarden_9008',
-@@ -336,7 +422,7 @@
+@@ -336,7 +428,7 @@
 
      def _real_extract(self, url):
          display_id, season_id = self._match_valid_url(url).group('display_id', 'id')
@@ -257,7 +263,7 @@ this patch: delete it after patching, or the new URLs stay unsupported.
 
          entries = [{
              '_type': 'url',
-@@ -346,26 +432,26 @@
+@@ -346,26 +438,26 @@
              'alt_title': episode.get('contextualTitle'),
              'episode': episode.get('episodeName'),
              'description': episode.get('shortDescription'),
@@ -292,7 +298,7 @@ this patch: delete it after patching, or the new URLs stay unsupported.
      _GEO_COUNTRIES = ['DK']
      _TESTS = [{
          'url': 'https://www.dr.dk/drtv/serie/frank-and-kastaniegaarden_6954',
-@@ -381,7 +467,7 @@
+@@ -381,7 +473,7 @@
 
      def _real_extract(self, url):
          display_id, series_id = self._match_valid_url(url).group('display_id', 'id')
@@ -301,7 +307,7 @@ this patch: delete it after patching, or the new URLs stay unsupported.
 
          entries = [{
              '_type': 'url',
-@@ -389,16 +475,16 @@
+@@ -389,16 +481,16 @@
              'ie_key': DRTVSeasonIE.ie_key(),
              'title': season.get('title'),
              'alt_title': season.get('contextualTitle'),

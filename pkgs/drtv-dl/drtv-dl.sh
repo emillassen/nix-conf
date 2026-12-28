@@ -687,6 +687,7 @@ if [[ "$check_only" == 1 && "$probe_has_url" == 1 ]]; then
   elif [[ "$probed" -lt "$probe_url_count" ]]; then
     warn "$((probe_url_count - probed)) of $probe_url_count film/episode URLs could not be checked" \
       "- gone from DR, or a URL that no longer resolves"
+    grep -E '^ERROR:' "$tmpdir/probe-errors" | sort -u | sed 's/^/drtv-dl:   /' >&2 || true
   fi
 fi
 

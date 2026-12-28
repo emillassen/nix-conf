@@ -88,3 +88,9 @@ run_drtv -d "$DRTV_LIB" -n "$season" "$film"
 unset YTDLP_VIDEO_ERROR
 assert_contains "the season is still listed" "$STDERR" "1 of 1 videos not on disk yet"
 assert_exit "but an incomplete list is a failure" 1
+
+# Any other failure is shown as it is, under the general warning.
+export YTDLP_VIDEO_ERROR="Login failed: access_denied"
+run_drtv -d "$DRTV_LIB" -n "$film"
+unset YTDLP_VIDEO_ERROR
+assert_contains "-n shows yt-dlp's own error" "$STDERR" "Login failed: access_denied"

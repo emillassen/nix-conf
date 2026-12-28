@@ -59,7 +59,7 @@ Applies on top of fix-drtv-new-api.patch.
  class DRTVIE(InfoExtractor):
      _VALID_URL = r'''(?x)
                      https?://
-@@ -271,6 +296,18 @@
+@@ -277,6 +302,18 @@
                  }), (('item', ('entries', 0, 'item')), {dict}, any, {require('item data')}))
          item_id = item['id']
 
@@ -78,7 +78,7 @@ Applies on top of fix-drtv-new-api.patch.
          video_id = try_call(lambda: item['customId'].rsplit(':', 1)[-1]) or item_id
          stream_data = self._download_json(
              f'{self._API_BASE}/account/items/{item_id}/videos', video_id,
-@@ -319,11 +356,11 @@
+@@ -325,11 +362,11 @@
              'id': video_id,
              'formats': formats,
              'subtitles': subtitles,
@@ -91,7 +91,7 @@ Applies on top of fix-drtv-new-api.patch.
                  'timestamp': ('customFields', 'AvailableFrom', {parse_iso8601}),
                  'duration': ('duration', {int_or_none}),
                  'series': ('season', 'show', 'title'),
-@@ -425,7 +462,7 @@
+@@ -431,7 +468,7 @@
          data = self._download_json(SERIES_API % (f'/saeson/{display_id}_{season_id}' if display_id else f'/saeson/{season_id}'), display_id or season_id)
 
          entries = [{
@@ -100,7 +100,7 @@ Applies on top of fix-drtv-new-api.patch.
              'url': f'https://www.dr.dk/drtv{episode["path"]}',
              'ie_key': DRTVIE.ie_key(),
              'title': episode.get('title'),
-@@ -446,6 +483,8 @@
+@@ -452,6 +489,8 @@
              'series': traverse_obj(data, ('item', 'title')),
              'entries': entries,
              'season_number': traverse_obj(data, ('item', 'seasonNumber')),
@@ -109,7 +109,7 @@ Applies on top of fix-drtv-new-api.patch.
          }
 
 
-@@ -487,4 +526,6 @@
+@@ -493,4 +532,6 @@
              'alt_title': traverse_obj(data, ('item', 'contextualTitle')),
              'series': traverse_obj(data, ('item', 'title')),
              'entries': entries,

@@ -14,6 +14,7 @@ let
     "games"
     "isos"
     "movies"
+    "music"
     "nextcloud"
     "series"
   ];

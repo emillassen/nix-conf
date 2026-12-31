@@ -18,5 +18,4 @@ Move SSH, logins, sudo and disk unlock to FIDO2 on two YubiKeys, keep OpenPGP fo
 
 Evaluation warns when one of these may be ready to go, except for a `mupdf` fix made outside `mupdf` itself (such as an older libclang), so try `kcc` now and then as well.
 
-- [ ] **`proton-vpn`.** Drop the override and its warning in `overlays/default.nix` once [nixpkgs#607213](https://github.com/NixOS/nixpkgs/pull/607213) is in the pinned nixpkgs.
 - [ ] **`kcc`.** Go from `stable.kcc` back to `kcc` in `home-manager/home.nix`, and drop the warning there, once `nix build --no-link .#nixosConfigurations.fw13.pkgs.kcc` succeeds.

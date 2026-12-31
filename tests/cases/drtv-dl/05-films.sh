@@ -64,3 +64,33 @@ assert_contains "the download run skips them" "$STDERR" "downloaded 0 file(s)"
 # A film is unavoidably re-extracted once by the probe; what the archive buys is
 # that the download pass does not extract it a second time.
 assert_eq "two extractions, both in the probe" 2 "$(drtv_extractions)"
+
+# --- -n without a DR login --------------------------------------------------------
+# The probe's errors are not shown, so the one the user can act on has to be passed on
+# instead of reading as a film DR took down.
+drtv_init
+export YTDLP_VIDEO_ERROR="DR login required: run yt-dlp --simulate"
+run_drtv -d "$DRTV_LIB" -n "$film"
+unset YTDLP_VIDEO_ERROR
+assert_contains "-n says the login is missing" "$STDERR" "warning: DR login required: run yt-dlp"
+assert_not_contains "and does not blame the film" "$STDERR" "gone from DR"
+assert_exit "with nothing scanned it fails" 1
+
+# A season beside it scans without a login; the list still lacks the film.
+season="https://www.dr.dk/drtv/saeson/rolf-rotte_s10_7191"
+ep="https://www.dr.dk/drtv/episode/rolf-rotte_ep1_1001"
+drtv_child "$season" "$ep"
+drtv_meta "$season" '{"series":"Rolf Rotte","season_number":10}'
+drtv_video "$ep" '{"id":"1001","ext":"mp4","series":"Rolf Rotte","season_number":10,
+  "episode_number":1,"episode":"En","title":"En"}'
+export YTDLP_VIDEO_ERROR="DR login required: run drtv-dl"
+run_drtv -d "$DRTV_LIB" -n "$season" "$film"
+unset YTDLP_VIDEO_ERROR
+assert_contains "the season is still listed" "$STDERR" "1 of 1 videos not on disk yet"
+assert_exit "but an incomplete list is a failure" 1
+
+# Any other failure is shown as it is, under the general warning.
+export YTDLP_VIDEO_ERROR="Login failed: access_denied"
+run_drtv -d "$DRTV_LIB" -n "$film"
+unset YTDLP_VIDEO_ERROR
+assert_contains "-n shows yt-dlp's own error" "$STDERR" "Login failed: access_denied"

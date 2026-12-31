@@ -7,10 +7,15 @@
 #   ...no-audio...     a video stream and nothing else
 #   ...short-video...  video that stops at 80s of a 305s episode
 #   anything else      a whole 300s episode
+#
+# Asked for format_tags instead, it gives what follows "comment: " in the file:
+# the episode URL yt-dlp's --embed-metadata leaves in a real one.
 set -uo pipefail
 
 printf '%s\n' "$*" >>"${STUBLOG:?}/ffprobe.log"
 file=""
+tags=0
+[[ "$*" != *format_tags=comment* ]] || tags=1
 while [[ $# -gt 0 ]]; do
   if [[ "$1" == -i ]]; then
     file="$2"
@@ -21,6 +26,10 @@ done
 if [[ ! -f "$file" ]]; then
   printf '%s: No such file or directory\n' "$file" >&2
   exit 1
+fi
+if [[ "$tags" == 1 ]]; then
+  sed -n 's/^comment: //p' "$file"
+  exit 0
 fi
 case "$(cat -- "$file")" in
 *no-audio*) printf 'video,300.000000\n' ;;

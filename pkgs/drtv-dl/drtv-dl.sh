@@ -16,6 +16,7 @@ one webpage at a time on every run. Films never appear in a playlist, so
 they are probed with a metadata-only extraction instead; either way,
 existing video files are never re-downloaded or rewritten. An empty file at
 a video's name does not count as one: it is removed and the video fetched.
+An episode DR has only given a new number is renamed, not downloaded again.
 
 Jellyfin NFO files and artwork are generated alongside the downloads:
 tvshow.nfo, poster and season posters per series, an .nfo and thumb image
@@ -294,12 +295,12 @@ warn() {
 # DRTV's site puts the *season* URL in the address bar while you browse a
 # show, so it is easy to subscribe to one season thinking it is the whole
 # series. Warn when a season URL names a show that has more seasons.
-season_api='https://production-cdn.dr-massive.com/api/page?device=web_browser&item_detail_expand=all&lang=da&max_list_prefetch=3&path='
+season_api='https://api.drtv-platform.dr.dk/api/page?device=web_browser&item_detail_expand=all&lang=da&max_list_prefetch=3&path='
 check_single_season() {
   local url="$1" path msg
   path="${url#*://*/drtv}"
   msg="$(curl -fsSL -m 10 "$season_api${path%/}" 2>/dev/null | jq -r --arg url "$url" '
-    .entries[0].item as $item
+    .item as $item
     | ($item.show.seasons.items | length) as $n
     | if $n > 1 then
         "\($url) is only season \($item.seasonNumber) of \"\($item.show.title)\", which has \($n) seasons;"
@@ -342,7 +343,9 @@ for url in "$@"; do
     if [[ ! "$resolved" =~ ^https?://([a-z0-9-]+\.)*dr\.dk/ ]]; then
       resolved=""
     fi
-    if [[ -n "$resolved" && "$resolved" != "$url" ]]; then
+    if [[ -n "$resolved" && "${resolved%/}" == "${url%/}" ]]; then
+      : # newer shows and seasons have no slug: the page names this URL its own
+    elif [[ -n "$resolved" ]]; then
       echo "drtv-dl: resolved $url -> $resolved" >&2
       url="$resolved"
     else
@@ -350,7 +353,7 @@ for url in "$@"; do
         "yt-dlp may not recognise it - use the URL from your browser's address bar"
     fi
   fi
-  if [[ "$url" =~ ^https?://(www\.)?dr\.dk/drtv/(serie|saeson)/[^/]+_[0-9]+/?$ ]]; then
+  if [[ "$url" =~ ^https?://(www\.)?dr\.dk/drtv/(serie|saeson)/[^/]+/?$ ]]; then
     playlist_urls+=("$url")
     if [[ "$recheck" == 1 ]]; then
       probe_args+=("$url")
@@ -378,7 +381,7 @@ if [[ "$links_only" == 1 ]]; then
   # original URL so yt-dlp still gets a chance to report what's wrong with it.
   links_args=()
   for url in "${args[@]}"; do
-    if [[ "$url" =~ ^https?://(www\.)?dr\.dk/drtv/serie/[^/]+_[0-9]+/?$ ]]; then
+    if [[ "$url" =~ ^https?://(www\.)?dr\.dk/drtv/serie/[^/]+/?$ ]]; then
       expanded=()
       while IFS= read -r line; do
         [[ "$line" == http* ]] && expanded+=("$line")
@@ -562,6 +565,106 @@ drop_empty_media() {
   done
 }
 
+# DR renumbers episodes now and then, and the number is part of the file name, so a
+# renumbered episode would be downloaded again beside its old copy. Its ID stays the
+# same, though, and --embed-metadata puts the episode's URL, which ends in it, in the
+# video's comment. (Title and length prove nothing: some shows give every episode the
+# same ones.) Sets renumbered_old to the base name of the old copy: the same title
+# under a number DR does not list it at, one video with that ID in it, and an NFO with
+# a number in. Without that NFO, or with one at the new name already, it is left alone.
+# Each video is asked for its URL once a run: they are on a network share.
+renumbered_old=""
+rename_failed=0
+declare -A video_urls=()
+renumbered_from() {
+  local base="$1" id="$2" dir name head tail f g old mid videos ours
+  renumbered_old=""
+  [[ ! -e "$base.nfo" ]] || return 1
+  id="${id%/}"
+  id="${id##*/}"
+  id="${id##*_}"
+  dir="${base%/*}"
+  name="${base##*/}"
+  [[ -n "$id" && "$name" =~ ^(.*\ -\ S[0-9]+E)[0-9]+(\ -\ .+)$ ]] || return 1
+  head="${BASH_REMATCH[1]}" tail="${BASH_REMATCH[2]}"
+  ours="^https?://([a-z0-9-]+\.)*dr\.dk/drtv/[^[:space:]]*[/_]$id/?\$"
+  [[ "$id" =~ ^[A-Za-z0-9-]+$ ]] || return 1
+  for f in "$dir/$head"*"$tail".*; do
+    old="${f%.*}"
+    mid="${old#"$dir/$head"}"
+    mid="${mid%"$tail"}"
+    [[ "$mid" =~ ^[0-9]+$ && "$old" == "$dir/$head$mid$tail" ]] || continue
+    [[ "${f##*.}" =~ ^(mp4|mkv|m4v|webm)$ && -s "$f" && -z "${listed_bases["$old"]:-}" ]] || continue
+    [[ -z "${video_urls["$f"]+x}" || "${video_urls["$f"]}" =~ $ours ]] || continue
+    videos=0
+    for g in "$old".*; do
+      case "${g#"$old".}" in
+        *.* | nfo | jpg | jpeg | png | webp | srt | vtt | ass | ssa | sub | txt) ;;
+        *) videos=$((videos + 1)) ;;
+      esac
+    done
+    [[ "$videos" == 1 ]] || continue
+    grep -qs '<episode>[0-9][0-9]*</episode>' "$old.nfo" || continue
+    if [[ -z "${video_urls["$f"]+x}" ]]; then
+      video_urls["$f"]="$(ffprobe -v error -show_entries format_tags=comment -of default=nw=1:nk=1 -i "$f" 2>/dev/null)" ||
+        video_urls["$f"]=""
+    fi
+    [[ "${video_urls["$f"]}" =~ $ours ]] || continue
+    renumbered_old="$old"
+    return 0
+  done
+  return 1
+}
+
+# Gives the old copy its new number. The NFO goes first, with the new number and the
+# library's rating in it, because Jellyfin reads it only when the video appears; the
+# video goes last. If anything fails, what was moved is moved back.
+renumber() {
+  local old="$1" new="$2" f rest number video="" ok=0 lang tmp
+  local -a moved=()
+  number="${new##*/}"
+  [[ "$number" =~ ^.*\ -\ S[0-9]+E([0-9]+)\ -\  ]] || return 1
+  number="$((10#${BASH_REMATCH[1]}))"
+  tmp="$(mktemp "${new%/*}/.renumber.XXXXXX" 2>/dev/null)" || return 1
+  NUMBER="$number" RATING="$rating" jq -Rjs '
+    def esc: gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;");
+    gsub("<episode>[0-9]+</episode>"; "<episode>\(env.NUMBER)</episode>")
+    | gsub("[ \t]*<customrating>[^<]*</customrating>\n?"; "")
+    | if env.RATING == "" then . else
+        sub("(?<end></episodedetails>)"; "  <customrating>\(env.RATING | esc)</customrating>\n\(.end)")
+      end' "$old.nfo" >"$tmp" 2>/dev/null &&
+    [[ -s "$tmp" ]] && chmod 644 "$tmp" 2>/dev/null && mv -f -- "$tmp" "$new.nfo" && ok=1
+  if [[ "$ok" == 0 ]]; then
+    # an NFO at the new name now is another run's
+    rm -f -- "$tmp" 2>/dev/null || true
+    return 1
+  fi
+  # "X.da.srt" is this video's; "X.Live.srt" may be another's
+  lang='^(\.[a-z]{2,3}([-_][A-Za-z]+)*)?\.(srt|vtt|ass|ssa|sub)$'
+  for f in "$old".* "$old-thumb.jpg"; do
+    [[ -f "$f" ]] || continue
+    rest="${f#"$old"}"
+    if [[ "$rest" =~ ^\.(mp4|mkv|m4v|webm)$ ]]; then
+      video="$rest"
+    elif [[ "$rest" == -thumb.jpg || "$rest" =~ $lang ]]; then
+      # one already at the new name is newer: this one stays behind
+      [[ ! -e "$new$rest" ]] || continue
+      mv -- "$f" "$new$rest" 2>/dev/null || { ok=0; break; }
+      moved+=("$rest")
+    fi
+  done
+  if [[ "$ok" == 1 && -n "$video" && ! -e "$new$video" ]] && mv -- "$old$video" "$new$video" 2>/dev/null; then
+    rm -f -- "$old.nfo" || true
+    echo "drtv-dl: DR renumbered ${old#"$dest"/}; renamed it to ${new##*/}" >&2
+    return 0
+  fi
+  for rest in ${moved[@]+"${moved[@]}"}; do
+    mv -n -- "$new$rest" "$old$rest" 2>/dev/null || true
+  done
+  rm -f -- "$new.nfo" 2>/dev/null || true
+  return 1
+}
+
 # Re-running on a series normally re-extracts every episode (webpage + stream
 # data) just to learn its filename and say "has already been downloaded" - and
 # then re-runs the Metadata postprocessor on the existing file. To skip all of
@@ -625,6 +728,11 @@ if [[ "$recheck" == 0 && ${#playlist_urls[@]} -gt 0 ]]; then
     yt-dlp --ignore-errors --flat-playlist "${meta_args[@]}" \
       --output "$outtmpl" --print id --print filename --print url "${season_urls[@]}" \
       >"$tmpdir/episodes" 2>>"$tmpdir/scan-errors" || scan_failed=1
+    # The whole list first: a renumbered episode is known by what DR lists beside it.
+    declare -A listed_bases=()
+    while IFS= read -r id && IFS= read -r name && IFS= read -r url; do
+      listed_bases["${name%.*}"]=1
+    done <"$tmpdir/episodes"
     while IFS= read -r id && IFS= read -r name && IFS= read -r url; do
       scanned=$((scanned + 1))
       # flat-playlist entries have no known extension, so this is ".NA" - but
@@ -632,6 +740,23 @@ if [[ "$recheck" == 0 && ${#playlist_urls[@]} -gt 0 ]]; then
       base="${name%.*}"
       scanned_bases["$base"]=1
       [[ "$check_only" == 1 ]] || drop_empty_media "$base"
+      if [[ "$scan_failed" == 0 ]] && ! media_exists "$base" &&
+        renumbered_from "$base" "$url"; then
+        old="$renumbered_old"
+        if [[ "$check_only" == 1 ]]; then
+          echo "drtv-dl: DR renumbered ${old#"$dest"/}; an ordinary run renames it to ${base##*/}" >&2
+          present=$((present + 1))
+          continue
+        fi
+        if ! renumber "$old" "$base"; then
+          # downloading it now would leave two copies for good; the next run tries again
+          warn "could not rename ${old#"$dest"/} to ${base##*/}, DR's new number for it"
+          rename_failed=1
+          present=$((present + 1))
+          printf 'drtv %s\n' "$id" >>"$archive"
+          continue
+        fi
+      fi
       if media_exists "$base"; then
         present=$((present + 1))
         # -s: an NFO cut off by an interrupted write is empty, and is no sidecar
@@ -695,12 +820,16 @@ if [[ "$check_only" == 1 && "$probe_has_url" == 1 ]]; then
       printf '%s\n' "${rel//\/\//\/}"
     fi
   done < <(yt-dlp --ignore-errors --skip-download --no-write-info-json \
-    "${meta_args[@]}" --output "$outtmpl" --print filename "${probe_args[@]}" 2>/dev/null || true)
+    "${meta_args[@]}" --output "$outtmpl" --print filename "${probe_args[@]}" 2>"$tmpdir/probe-errors" || true)
   # DR takes films down again; a URL that answers nothing would otherwise be
   # missing from the list without a word, which reads as "you have it already"
-  if [[ "$probed" -lt "$probe_url_count" ]]; then
+  if grep -q 'DR login required' "$tmpdir/probe-errors"; then
+    warn "$(grep -om 1 'DR login required.*' "$tmpdir/probe-errors")"
+    scan_failed=1 # the films are not in the list
+  elif [[ "$probed" -lt "$probe_url_count" ]]; then
     warn "$((probe_url_count - probed)) of $probe_url_count film/episode URLs could not be checked" \
       "- gone from DR, or a URL that no longer resolves"
+    grep -E '^ERROR:' "$tmpdir/probe-errors" | sort -u | sed 's/^/drtv-dl:   /' >&2 || true
   fi
 fi
 
@@ -1399,7 +1528,7 @@ fi
   fi
 } >&2
 
-if [[ "$status" -eq 0 && "$broken_n" -gt 0 ]]; then
+if [[ "$status" -eq 0 && ("$broken_n" -gt 0 || "$rename_failed" == 1) ]]; then
   status=1
 fi
 exit "$status"

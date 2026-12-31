@@ -1,0 +1,332 @@
+DR moved DRTV to api.drtv-platform.dr.dk. The old API still answers but is no
+longer kept up to date, and the new one plays video only to a logged-in (free)
+DR account. Until yt-dlp has this itself (yt-dlp issues 18212 and 18295; drop
+this patch then):
+
+- log in with DR's device code (the user approves a code in a browser) and keep
+  the tokens in yt-dlp's cache. From almx's patch in issue 18295.
+- read playlists from the new API. From coolepicgaymer's change to it.
+- accept season and series URLs without a slug_ID, which new ones have
+  (/saeson/3948630631000).
+- where the code can't be shown (no terminal), fail with "DR login required"
+  instead of waiting for a code nobody sees;
+- renew the account token (12 hours) during a long run, under a lock, and save
+  each new refresh token at once: each works only once.
+
+yt-dlp's wheel has lazy_extractors.py, a copy of the URL patterns made before
+this patch: delete it after patching, or the new URLs stay unsupported.
+
+--- a/yt_dlp/extractor/drtv.py
++++ b/yt_dlp/extractor/drtv.py
+@@ -1,20 +1,24 @@
++import contextlib
+ import json
++import os
+ import re
+-import uuid
++import time
+
+ from .common import InfoExtractor
+ from ..utils import (
+     ExtractorError,
+     int_or_none,
++    locked_file,
+     mimetype2ext,
+     parse_iso8601,
+     try_call,
+     update_url_query,
+     url_or_none,
++    urlencode_postdata,
+ )
+ from ..utils.traversal import require, traverse_obj
+
+-SERIES_API = 'https://production-cdn.dr-massive.com/api/page?device=web_browser&item_detail_expand=all&lang=da&max_list_prefetch=3&path=%s'
++SERIES_API = 'https://api.drtv-platform.dr.dk/api/page?device=web_browser&item_detail_expand=all&lang=da&max_list_prefetch=3&path=%s'
+
+
+ class DRTVIE(InfoExtractor):
+@@ -136,32 +140,125 @@
+         'CombinedLanguageSubtitles': 'da_combined',
+     }
+
++    _NETRC_MACHINE = 'drtv'
++    _API_BASE = 'https://api.drtv-platform.dr.dk/api'
++    _OIDC_BASE = 'https://login.dr.dk/oidc'
++    _CLIENT_ID = '65c09e7c9e45093875c29879'
+     _TOKEN = None
++    _EXPIRES = 0
++    _LOGIN_ERROR = None
+
+-    def _real_initialize(self):
+-        if self._TOKEN:
++    def _oidc_token(self, data, note):
++        return self._download_json(
++            f'{self._OIDC_BASE}/token', None, note=note, expected_status=400,
++            headers={'Accept': 'application/json'},
++            data=urlencode_postdata({**data, 'client_id': self._CLIENT_ID}))
++
++    def _device_login(self):
++        # The code goes straight to the terminal, as drtv-dl pipes or drops this output.
++        # Without one (a timer) nobody would see it: fail at once, and for every video
++        try:
++            tty = open('/dev/tty', 'w')  # noqa: SIM115
++        except OSError:
++            DRTVIE._LOGIN_ERROR = (
++                'DR login required: run "drtv-dl -n" on any DRTV episode URL in a terminal '
++                'and approve the code it shows')
++            raise ExtractorError(DRTVIE._LOGIN_ERROR, expected=True)
++        device = self._download_json(
++            f'{self._OIDC_BASE}/device/authorize', None, 'Requesting login code',
++            headers={'Accept': 'application/json'}, data=urlencode_postdata({
++                'client_id': self._CLIENT_ID,
++                'scope': 'openid profile tracking roles offline_access',
++            }))
++        with tty:
++            tty.write(
++                f'To log in to DR, open {device["verification_uri_complete"]} in a browser '
++                f'and confirm the code {device["user_code"]}. Waiting for approval...\n')
++
++        interval = int_or_none(device.get('interval')) or 5
++        deadline = time.time() + (int_or_none(device.get('expires_in')) or 600)
++        while time.time() < deadline:
++            time.sleep(interval)
++            response = self._oidc_token({
++                'grant_type': 'urn:ietf:params:oauth:grant-type:device_code',
++                'device_code': device['device_code'],
++            }, False)
++            if response.get('access_token'):
++                return response
++            error = response.get('error')
++            if error == 'slow_down':
++                interval += 5
++            elif error not in ('authorization_pending', 'invalid_grant'):
++                raise ExtractorError(f'Login failed: {error}', expected=True)
++        DRTVIE._LOGIN_ERROR = 'DR login required: the code expired before it was approved'
++        raise ExtractorError(DRTVIE._LOGIN_ERROR, expected=True)
++
++    def _store_tokens(self, refresh_token, token=None, expires=None):
++        self.cache.store(self._NETRC_MACHINE, 'tokens', {
++            'token': token,
++            'expires': expires,
++            'refresh_token': refresh_token,
++        })
++
++    def _ensure_token(self):
++        # A long run outlives the account token (12 hours), so this is called for every video
++        if self._TOKEN and self._EXPIRES > time.time() + 300:
+             return
++        if self._LOGIN_ERROR:
++            raise ExtractorError(self._LOGIN_ERROR, expected=True)
+
+-        token_response = self._download_json(
+-            'https://isl.dr-massive.com/api/authorization/anonymous-sso', None,
+-            note='Downloading anonymous token', headers={
+-                'content-type': 'application/json',
+-            }, query={
+-                'device': 'phone_android',
+-                'lang': 'da',
+-                'supportFallbackToken': 'true',
+-            }, data=json.dumps({
+-                'deviceId': str(uuid.uuid4()),
+-                'scopes': ['Catalog'],
+-                'optout': True,
+-            }).encode())
+-
+-        self._TOKEN = traverse_obj(
+-            token_response, (lambda _, x: x['type'] == 'UserAccount', 'value', {str}), get_all=False)
+-        if not self._TOKEN:
+-            raise ExtractorError('Unable to get anonymous token')
++        if self._load_token():
++            return
++        with self._token_lock():
++            if not self._load_token():  # another yt-dlp may have renewed it meanwhile
++                self._renew_token()
++
++    def _load_token(self):
++        cached = self.cache.load(self._NETRC_MACHINE, 'tokens', default={})
++        expires = parse_iso8601(cached.get('expires')) or 0
++        if not cached.get('token') or expires <= time.time() + 300:
++            return False
++        DRTVIE._TOKEN, DRTVIE._EXPIRES = cached['token'], expires
++        return True
++
++    def _token_lock(self):
++        # A refresh token works once: two yt-dlps renewing together would lose the login
++        if not self.cache.enabled:
++            return contextlib.nullcontext()
++        lock = self.cache._get_cache_fn(self._NETRC_MACHINE, 'tokens', 'lock')
++        os.makedirs(os.path.dirname(lock), exist_ok=True)
++        return locked_file(lock, 'w')
++
++    def _renew_token(self):
++        oidc = {}
++        refresh_token = self.cache.load(self._NETRC_MACHINE, 'tokens', default={}).get('refresh_token')
++        if refresh_token:
++            oidc = self._oidc_token({
++                'grant_type': 'refresh_token',
++                'refresh_token': refresh_token,
++            }, 'Refreshing login')
++            if not oidc.get('access_token'):
++                self.report_warning('The saved DR login is no longer valid; you need to log in again')
++        if not oidc.get('access_token'):
++            oidc = self._device_login()
++        # Each refresh replaces the refresh token: save the new one before anything can fail
++        refresh_token = oidc.get('refresh_token') or refresh_token
++        self._store_tokens(refresh_token)
++
++        account = traverse_obj(self._download_json(
++            f'{self._API_BASE}/authorization/exchange', None, 'Downloading account token',
++            headers={'Content-Type': 'application/json'}, data=json.dumps({
++                'accessToken': oidc['access_token'],
++                'identityToken': oidc['id_token'],
++                'scopes': ['Catalog', 'SettingsWrite'],
++                'device': 'hbbtv',
++            }).encode()), (lambda _, v: v['TokenType'] == 'UserAccount' and v['Token'], any, {require('account token')}))
++        DRTVIE._TOKEN = account['Token']
++        DRTVIE._EXPIRES = parse_iso8601(account.get('Expires')) or time.time() + 3600
++        self._store_tokens(refresh_token, account['Token'], account.get('Expires'))
+
+     def _real_extract(self, url):
++        self._ensure_token()
+         url_slug = self._match_id(url)
+         webpage = self._download_webpage(url, url_slug)
+
+@@ -169,33 +266,28 @@
+             r'window\.__data\s*=', webpage, 'data', url_slug, fatal=False) or {}
+         item = traverse_obj(
+             json_data, ('cache', 'page', ..., (None, ('entries', 0)), 'item', {dict}), get_all=False)
+-        if item:
+-            item_id = traverse_obj(item, ('path', {self._ID_RE.search}, 1, {require('item ID')}))
+-        else:
+-            item_id = url_slug.rsplit('_', 1)[-1]
+-            item = self._download_json(
+-                f'https://production-cdn.dr-massive.com/api/items/{item_id}', item_id,
+-                note='Attempting to download backup item data', query={
++        if not item:
++            item = traverse_obj(self._download_json(
++                f'{self._API_BASE}/page', url_slug, 'Attempting to download backup item data', query={
+                     'device': 'web_browser',
+-                    'expand': 'all',
+-                    'ff': 'idp,ldp,rpt',
+-                    'geoLocation': 'dk',
+-                    'isDeviceAbroad': 'false',
++                    'item_detail_expand': 'all',
+                     'lang': 'da',
+-                    'segments': 'drtv,optedout',
+-                    'sub': 'Anonymous',
+-                })
++                    'max_list_prefetch': '3',
++                    'path': f'/{"program" if "/program/" in url else "episode"}/{url_slug}',
++                }), (('item', ('entries', 0, 'item')), {dict}, any, {require('item data')}))
++        item_id = item['id']
+
+         video_id = try_call(lambda: item['customId'].rsplit(':', 1)[-1]) or item_id
+         stream_data = self._download_json(
+-            f'https://production.dr-massive.com/api/account/items/{item_id}/videos', video_id,
++            f'{self._API_BASE}/account/items/{item_id}/videos', video_id,
+             note='Downloading stream data', query={
+                 'delivery': 'stream',
+                 'device': 'web_browser',
+                 'ff': 'idp,ldp,rpt',
++                'geoLocation': 'dk',
+                 'lang': 'da',
+                 'resolution': 'HD-1080',
+-                'sub': 'Anonymous',
++                'sub': 'Registered',
+             }, headers={'authorization': f'Bearer {self._TOKEN}'})
+
+         formats = []
+@@ -226,7 +318,7 @@
+                     'ext': mimetype2ext(sub_track.get('format')) or 'vtt',
+                 })
+
+-        if not formats and traverse_obj(item, ('season', 'customFields', 'IsGeoRestricted')):
++        if not formats and traverse_obj(item, ((None, 'season'), 'customFields', 'IsGeoRestricted', {bool}, any)):
+             self.raise_geo_restricted(countries=self._GEO_COUNTRIES)
+
+         return {
+@@ -308,7 +400,7 @@
+
+ class DRTVSeasonIE(InfoExtractor):
+     IE_NAME = 'drtv:season'
+-    _VALID_URL = r'https?://(?:www\.)?(?:dr\.dk|dr-massive\.com)/drtv/saeson/(?P<display_id>[\w-]+)_(?P<id>\d+)'
++    _VALID_URL = r'https?://(?:www\.)?(?:dr\.dk|dr-massive\.com)/drtv/saeson/(?:(?P<display_id>[\w-]+)_(?=\d+(?:[/?#]|$)))?(?P<id>[\w-]+)'
+     _GEO_COUNTRIES = ['DK']
+     _TESTS = [{
+         'url': 'https://www.dr.dk/drtv/saeson/frank-and-kastaniegaarden_9008',
+@@ -336,7 +428,7 @@
+
+     def _real_extract(self, url):
+         display_id, season_id = self._match_valid_url(url).group('display_id', 'id')
+-        data = self._download_json(SERIES_API % f'/saeson/{display_id}_{season_id}', display_id)
++        data = self._download_json(SERIES_API % (f'/saeson/{display_id}_{season_id}' if display_id else f'/saeson/{season_id}'), display_id or season_id)
+
+         entries = [{
+             '_type': 'url',
+@@ -346,26 +438,26 @@
+             'alt_title': episode.get('contextualTitle'),
+             'episode': episode.get('episodeName'),
+             'description': episode.get('shortDescription'),
+-            'series': traverse_obj(data, ('entries', 0, 'item', 'title')),
+-            'season_number': traverse_obj(data, ('entries', 0, 'item', 'seasonNumber')),
++            'series': traverse_obj(data, ('item', 'title')),
++            'season_number': traverse_obj(data, ('item', 'seasonNumber')),
+             'episode_number': episode.get('episodeNumber'),
+-        } for episode in traverse_obj(data, ('entries', 0, 'item', 'episodes', 'items'))]
++        } for episode in traverse_obj(data, ('item', 'episodes', 'items'))]
+
+         return {
+             '_type': 'playlist',
+             'id': season_id,
+             'display_id': display_id,
+-            'title': traverse_obj(data, ('entries', 0, 'item', 'title')),
+-            'alt_title': traverse_obj(data, ('entries', 0, 'item', 'contextualTitle')),
+-            'series': traverse_obj(data, ('entries', 0, 'item', 'title')),
++            'title': traverse_obj(data, ('item', 'title')),
++            'alt_title': traverse_obj(data, ('item', 'contextualTitle')),
++            'series': traverse_obj(data, ('item', 'title')),
+             'entries': entries,
+-            'season_number': traverse_obj(data, ('entries', 0, 'item', 'seasonNumber')),
++            'season_number': traverse_obj(data, ('item', 'seasonNumber')),
+         }
+
+
+ class DRTVSeriesIE(InfoExtractor):
+     IE_NAME = 'drtv:series'
+-    _VALID_URL = r'https?://(?:www\.)?(?:dr\.dk|dr-massive\.com)/drtv/serie/(?P<display_id>[\w-]+)_(?P<id>\d+)'
++    _VALID_URL = r'https?://(?:www\.)?(?:dr\.dk|dr-massive\.com)/drtv/serie/(?:(?P<display_id>[\w-]+)_(?=\d+(?:[/?#]|$)))?(?P<id>[\w-]+)'
+     _GEO_COUNTRIES = ['DK']
+     _TESTS = [{
+         'url': 'https://www.dr.dk/drtv/serie/frank-and-kastaniegaarden_6954',
+@@ -381,7 +473,7 @@
+
+     def _real_extract(self, url):
+         display_id, series_id = self._match_valid_url(url).group('display_id', 'id')
+-        data = self._download_json(SERIES_API % f'/serie/{display_id}_{series_id}', display_id)
++        data = self._download_json(SERIES_API % (f'/serie/{display_id}_{series_id}' if display_id else f'/serie/{series_id}'), display_id or series_id)
+
+         entries = [{
+             '_type': 'url',
+@@ -389,16 +481,16 @@
+             'ie_key': DRTVSeasonIE.ie_key(),
+             'title': season.get('title'),
+             'alt_title': season.get('contextualTitle'),
+-            'series': traverse_obj(data, ('entries', 0, 'item', 'title')),
+-            'season_number': traverse_obj(data, ('entries', 0, 'item', 'seasonNumber')),
+-        } for season in traverse_obj(data, ('entries', 0, 'item', 'show', 'seasons', 'items'))]
++            'series': traverse_obj(data, ('item', 'title')),
++            'season_number': traverse_obj(data, ('item', 'seasonNumber')),
++        } for season in traverse_obj(data, ('item', 'show', 'seasons', 'items'))]
+
+         return {
+             '_type': 'playlist',
+             'id': series_id,
+             'display_id': display_id,
+-            'title': traverse_obj(data, ('entries', 0, 'item', 'title')),
+-            'alt_title': traverse_obj(data, ('entries', 0, 'item', 'contextualTitle')),
+-            'series': traverse_obj(data, ('entries', 0, 'item', 'title')),
++            'title': traverse_obj(data, ('item', 'title')),
++            'alt_title': traverse_obj(data, ('item', 'contextualTitle')),
++            'series': traverse_obj(data, ('item', 'title')),
+             'entries': entries,
+         }

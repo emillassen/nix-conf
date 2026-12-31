@@ -73,3 +73,18 @@ run_drtv -d "$DRTV_LIB" -n "$bare"
 assert_contains "it is not taken for a resolution" "$STDERR" \
   "could not resolve $bare to its canonical (slug) form"
 assert_not_contains "and never reaches yt-dlp" "$(stub_log yt-dlp)" "--exec=touch"
+
+# --- a season DR gives no slug at all ---------------------------------------------------
+# Newer seasons live at a bare number: the page names that same URL as canonical, so
+# there is nothing to resolve and nothing to warn about, and it is scanned as a playlist.
+drtv_init
+new="https://www.dr.dk/drtv/saeson/3948630631000"
+drtv_child "$new" "$ep"
+drtv_meta "$new" '{"series":"Rolf Rotte","season_number":10}'
+drtv_video "$ep" '{"id":"1001","ext":"mp4","series":"Rolf Rotte","season_number":10,
+  "episode_number":1,"episode":"En","title":"En"}'
+printf '%s\t200\t<html><head><link rel="canonical" href="%s"/></head></html>\n' "$new" "$new" >>"$CURL_MAP"
+run_drtv -d "$DRTV_LIB" -n "$new"
+assert_exit "exits 0" 0
+assert_not_contains "its own canonical URL is no failure to resolve" "$STDERR" "could not resolve"
+assert_contains "and the season is scanned" "$STDERR" "1 of 1 videos not on disk yet"

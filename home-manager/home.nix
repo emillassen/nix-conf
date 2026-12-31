@@ -43,18 +43,18 @@
     enableNixpkgsReleaseCheck = false;
   };
 
-  # Whether mupdf builds again cannot be seen from evaluation, only that it or
-  # kcc changed since stable.kcc (below) was put in. If the build still fails,
-  # update the versions and patch count here.
+  # Whether kcc builds again cannot be seen from evaluation, only that one of
+  # the things holding it back (see stable.kcc below) changed. If the build
+  # still fails, update the conditions here.
   warnings =
     lib.optional
       (
         pkgs.kcc.version != "9.6.2"
-        || pkgs.mupdf.version != "1.28.5"
-        || builtins.length pkgs.mupdf.patches != 3
+        || lib.versionOlder pkgs.python3Packages.python-slugify.version "9"
+        || (pkgs.kcc.pythonRelaxDeps or [ ]) != [ ]
       )
       ''
-        kcc or mupdf changed in nixpkgs, so stable.kcc in home-manager/home.nix may no longer be needed. Try:
+        kcc or python-slugify changed in nixpkgs, so stable.kcc in home-manager/home.nix may no longer be needed. Try:
           nix build --no-link .#nixosConfigurations.fw13.pkgs.kcc
       '';
 
@@ -81,10 +81,7 @@
       duf # Disk usage analyzer
       easyeffects # Audio effects for PipeWire
       fastfetch # System information tool
-      # FreeCAD from the stable channel: same 1.1.4 today, but prebuilt in the
-      # 26.11 cache — on fresh unstable revs its vtk/pdal dependency chain is
-      # often not cached yet and takes hours to compile locally.
-      stable.freecad # Opensource CAD
+      freecad # Opensource CAD
       feishin # Full-featured Jellyfin, Navidrome, and OpenSubsonic Compatible Music Player
       ffmpeg # Multimedia framework for video/audio processing
       filebot # TV show and movie file renaming tool
@@ -94,10 +91,10 @@
       inkscape # Vector graphics editor
       iperf # Network performance testing tool
       iw # Wireless configuration utility
-      # kcc from the stable channel: same 9.6.2, but unstable's pulls in a mupdf
-      # 1.28.5 whose C++ binding generator fails with libclang 23 (the default
-      # since December 2026). Back to plain kcc once that builds on unstable
-      # again; `warnings` below says when it is worth a try.
+      # kcc from the stable channel: same 9.6.2, but unstable's fails its
+      # dependency check, since kcc wants python-slugify < 9 and unstable has
+      # 9.1.3. Back to plain kcc once that builds on unstable again; `warnings`
+      # above says when it is worth a try.
       stable.kcc # Kindle Comic Converter
       krita # Digital painting application
       #lgogdownloader # GOG.com game downloader
@@ -152,7 +149,6 @@
     # numtide binary cache applies). claude-code and codex are declared in config/vscode.nix.
     ++ (with inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}; [
       opencode # Open source coding agent
-      gemini-cli # Google Gemini CLI agent
     ])
     # NixOS Channel-Status panel widget. Plasma finds it through XDG_DATA_DIRS
     # (/etc/profiles/per-user/emil/share); a copy under ~/.local/share/plasma

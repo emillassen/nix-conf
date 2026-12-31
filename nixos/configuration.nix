@@ -209,8 +209,8 @@
     };
     # Enable fingerprint sensor
     fprintd.enable = true;
-    # Keyboard layout. Plasma runs on Wayland (SDDM Wayland), so the full X
-    # server isn't enabled; xkb here still feeds SDDM and the Plasma default.
+    # Keyboard layout. Plasma runs on Wayland, so the full X server isn't
+    # enabled; xkb here still feeds the login screen and the Plasma default.
     xserver.xkb = {
       layout = "dk";
       # nodeadkeys: ~ ` ^ ´ emit literally instead of acting as dead keys

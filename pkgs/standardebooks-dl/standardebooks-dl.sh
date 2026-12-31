@@ -766,7 +766,9 @@ fetch_url() {
       200)
         # Without the check a page would be filed as the azw3 or kepub it was
         # served in place of, and look downloaded to every later run.
-        head -c 1024 -- "$out" | grep -aqi '<html' || return 0
+        # Not `head | grep -q`: grep quits at the match, and under pipefail a
+        # head that then fails on the closed pipe reads as "not a page".
+        grep -aqi '<html' < <(head -c 1024 -- "$out") || return 0
         token="$(grep -aoP -m1 'http-equiv="refresh"[^>]*[?&;]download-token=\K[0-9A-Za-z._-]+' "$out")" || token=""
         if [[ -z "$token" || "$pages" -ge 3 ]]; then
           warn "the site answered with a web page instead of ${url%%\?*}"

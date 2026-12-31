@@ -51,7 +51,7 @@
     nixos-channelstatus.url = "github:DocBrown101/org.kde.plasma.nixos.channelstatus";
     nixos-channelstatus.inputs.nixpkgs.follows = "nixpkgs";
 
-    # AI coding agents (claude-code, opencode, gemini-cli, ...)
+    # AI coding agents (claude-code, codex, opencode, ...)
     # Keeps its own pinned nixpkgs on purpose so the numtide binary cache
     # applies - do NOT set inputs.nixpkgs.follows or the agents rebuild locally.
     llm-agents.url = "github:numtide/llm-agents.nix";

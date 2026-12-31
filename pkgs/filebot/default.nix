@@ -1,5 +1,5 @@
 # FileBot pinned to the latest upstream release: nixpkgs lags badly (5.2.1 there
-# against 5.3.0 upstream, and NixOS/nixpkgs#533518 for 5.2.3 has been open since
+# against 5.3.1 upstream, and NixOS/nixpkgs#533518 for 5.2.3 has been open since
 # June). Only version/src are ours — every release is the same portable tarball,
 # so the rest of nixpkgs' derivation still applies. `./update.sh` rewrites the pin.
 #

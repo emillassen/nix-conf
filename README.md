@@ -61,7 +61,7 @@ Applications:
 │       ├── sops.nix          # Secrets
 │       ├── yubikey.nix       # YubiKey
 │       ├── cifs.nix          # NAS automounts
-│       ├── catppuccin.nix    # System theming (SDDM, TTY, Plymouth)
+│       ├── catppuccin.nix    # System theming (TTY, Plymouth)
 │       └── steam.nix         # Gaming
 ├── modules/                  # Reusable NixOS / Home Manager modules
 ├── overlays/default.nix      # Custom package overlays
@@ -170,6 +170,7 @@ Configured manually after install:
    - Display → Color Profile → Framework 13 ICC profile
    - Appearance → Colors → Catppuccin Mocha
    - Appearance → Icons → Papirus
+   - Login Screen → Apply Plasma Settings (copies the colours and cursor to the login screen; again after changing them), and Configure Appearance for its wallpaper
 
 2. System Tray:
    - Right-click battery → Show battery percentage

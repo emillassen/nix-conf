@@ -8,6 +8,10 @@
       settings = {
         # Single-line prompt, no leading blank line.
         add_newline = false;
+        # The 30 ms default is too short for a NAS share under /mnt and logs a
+        # "Scanning current directory timed out" warning. This is only a ceiling:
+        # local directories still finish in a few ms.
+        scan_timeout = 1000;
         format = lib.concatStrings [
           "$username"
           "$hostname"

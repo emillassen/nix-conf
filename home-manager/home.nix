@@ -85,6 +85,7 @@
       # 26.11 cache — on fresh unstable revs its vtk/pdal dependency chain is
       # often not cached yet and takes hours to compile locally.
       stable.freecad # Opensource CAD
+      feishin # Full-featured Jellyfin, Navidrome, and OpenSubsonic Compatible Music Player
       ffmpeg # Multimedia framework for video/audio processing
       filebot # TV show and movie file renaming tool
       firefox # Web browser
